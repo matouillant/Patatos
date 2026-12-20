@@ -1,6 +1,8 @@
-# Patatos • Mission Champignons V4
+# Patatos • Mission Champignons V5
 
-[Ouvrir le jeu](https://matouillant.github.io/Patatos/?v=4)
+[Ouvrir le jeu](https://matouillant.github.io/Patatos/?v=5)
+ 
+[Découvrir les commandes, les bonus et les boss](V5.md)
 
 Touche une commande pour choisir le client qui recevra les champignons. Repère les halos dorés, approche-toi et touche **Cueillir**. Évite les crânes. Reviens à la boutique ou emprunte un portail pour livrer. Une livraison partielle laisse les autres variétés dans ton panier. Touche le panier pour trier le surplus.
 
@@ -8,7 +10,7 @@ En mode Expert, un seul retard suffit à perdre. Rush dure 150 secondes. Au clav
 
 ## Développement
 
-Le dépôt publie la compilation statique à la racine. Décompresser Patatos-V4.zip dans un répertoire vide pour obtenir les sources et les ressources. Avec Node 22.12+ ou Node 24, exécuter `npm ci`, puis `npm run dev`. Lancer `npm test` pour les 200 simulations de service, puis `npm run build` et `npm run preview`. Publier le contenu de dist à la racine de GitHub Pages. Le script cache.mjs génère le service worker à partir des fichiers compilés.
+Le dépôt publie la compilation statique à la racine. Décompresser Patatos-V5.zip dans un répertoire vide pour obtenir les sources et les ressources. Avec Node 22.12+ ou Node 24, exécuter `npm ci`, puis `npm run dev`. Lancer `npm test` pour les 200 simulations de service, puis `npm run build` et `npm run preview`. Publier le contenu de dist à la racine de GitHub Pages. Le script cache.mjs génère le service worker à partir des fichiers compilés.
 
 - src/stage.ts pilote la scène Phaser, les textures, le recyclage des sprites et les effets.
 - src/main.ts orchestre la simulation, les entrées, la caméra, le son et l'interface Canvas 2D.
