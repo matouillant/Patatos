@@ -1,16 +1,18 @@
-# Patatos • Mission Champignons V5.1
+# Patatos • Mission Champignons V5.2
 
-[Ouvrir le jeu](https://matouillant.github.io/Patatos/?v=5.1)
+[Ouvrir le jeu](https://matouillant.github.io/Patatos/?v=5.2)
  
 [Découvrir les commandes, les bonus et les boss](V5.md)
 
-Touche un portrait pour choisir le client à servir. Son anneau indique sa patience et sa recette affiche ce qui manque. Touche la recette pour suspendre le chrono et comparer toutes les commandes. Repère les halos dorés, approche-toi et touche **Cueillir**. Évite les crânes. Reviens à la boutique ou emprunte une porte qui s’illumine en violet pour livrer. Une livraison partielle laisse les autres variétés dans ton panier. Touche le panier pour trier le surplus.
+Toutes les recettes sont visibles ensemble. Les chiffres indiquent les quantités manquantes et une coche verte confirme que la quantité est dans le panier. Touche un portrait pour lui donner la priorité si plusieurs clients veulent la même variété. Chaque champignon est compté une seule fois. La pause permet de comparer les récompenses.
+
+Le panier contient 8 champignons (7 en Expert) avant bonus. Suis les halos dorés et touche **Cueillir**. Évite les crânes. Reviens à la boutique à pied ou par un portail violet. Une pression sur **Livrer** valide toutes les commandes prêtes et dépose les ingrédients des commandes partielles. Touche le panier pour trier les surplus.
 
 En mode Expert, un seul retard suffit à perdre. Rush dure 150 secondes. Au clavier, utilise les flèches, E pour cueillir et livrer, F pour frapper, 1 à 3 pour choisir un client et Échap pour la pause.
 
 ## Développement
 
-Le dépôt publie la compilation statique à la racine. Décompresser Patatos-V5.1.zip dans un répertoire vide pour obtenir les sources et les ressources. Avec Node 22.12+ ou Node 24, exécuter `npm ci`, puis `npm run dev`. Lancer `npm test` pour les 200 simulations de service, puis `npm run build` et `npm run preview`. Publier le contenu de dist à la racine de GitHub Pages. Le script cache.mjs génère le service worker à partir des fichiers compilés.
+Le dépôt publie la compilation statique à la racine. Décompresser Patatos-V5.2.zip dans un répertoire vide pour obtenir les sources et les ressources. Avec Node 22.12+ ou Node 24, exécuter `npm ci`, puis `npm run dev`. Lancer `npm test` pour les 200 simulations de service, puis `npm run build` et `npm run preview`. Publier le contenu de dist à la racine de GitHub Pages. Le script cache.mjs génère le service worker à partir des fichiers compilés.
 
 - src/stage.ts pilote la scène Phaser, les textures, le recyclage des sprites et les effets.
 - src/main.ts orchestre la simulation, les entrées, la caméra, le son et l'interface Canvas 2D.
