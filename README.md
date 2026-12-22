@@ -1,6 +1,6 @@
-# Patatos • Mission Champignons V5.3
+# Patatos • Mission Champignons V5.4
 
-[Ouvrir le jeu](https://matouillant.github.io/Patatos/?v=5.3)
+[Ouvrir le jeu](https://matouillant.github.io/Patatos/?v=5.4)
  
 [Découvrir les commandes, les bonus et les boss](V5.md)
 
@@ -26,10 +26,11 @@ En Facile, il n’y a ni crânes, ni voleurs, ni météo, ni commandes surprises
 
 ## Développement
 
-Le dépôt publie la compilation statique à la racine. Décompresser Patatos-V5.3.zip dans un répertoire vide pour obtenir les sources et les ressources. Avec Node 22.12+ ou Node 24, exécuter `npm ci`, puis `npm run dev`. Lancer `npm test` pour les 260 simulations de service, dont 60 en Facile, puis `npm run build` et `npm run preview`. Publier le contenu de dist à la racine de GitHub Pages. Le script cache.mjs génère le service worker à partir des fichiers compilés.
+Le dépôt publie la compilation statique à la racine. Décompresser Patatos-V5.4.zip dans un répertoire vide pour obtenir les sources et les ressources. Avec Node 22.12+ ou Node 24, exécuter `npm ci`, puis `npm run dev`. Lancer `npm test` pour les 260 simulations de service, dont 60 en Facile, puis `npm run build` et `npm run preview`. Publier le contenu de dist à la racine de GitHub Pages. Le script cache.mjs génère le service worker à partir des fichiers compilés.
 
 - src/stage.ts pilote la scène Phaser, les textures, le recyclage des sprites et les effets.
 - src/main.ts orchestre la simulation, les entrées, la caméra, le son et l'interface Canvas 2D.
+- src/rig.ts contient les squelettes et les poses des cinq gardiens.
 - src/campaign.ts définit les parcours et les contrats.
 - public contient les illustrations, les atlas, les polices et les licences.
 
