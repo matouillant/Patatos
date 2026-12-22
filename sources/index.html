@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="fr">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"
+  /><title>Patatos : Mission Champignons · V5.5</title>
+  <meta name="theme-color" content="#133438" /><link
+    rel="manifest"
+    href="./game.webmanifest"
+  /><link rel="icon" href="./small.png" /><style>
+    #stage,
+    #hud,
+    #loading {
+      position: absolute;
+      inset: 0;
+    }
+    #loading {
+      display: grid;
+      place-items: center;
+      background: #133438;
+      font:
+        24px L,
+        sans-serif;
+      text-align: center;
+    }
+    #hud {
+      pointer-events: none;
+    }
+    @font-face {
+      font-family: L;
+      src: url(lilita-one.woff2);
+    }
+    @font-face {
+      font-family: N;
+      src: url(nunito.woff2);
+    }
+    * {
+      box-sizing: border-box;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+    body {
+      margin: 0;
+      background: #163e40;
+      color: #fff8df;
+      font-family: N, sans-serif;
+      overflow: hidden;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100dvh;
+    }
+    button {
+      font: inherit;
+      position: absolute;
+      border: 0;
+      background: transparent;
+      cursor: pointer;
+      color: transparent;
+      outline-offset: -4px;
+      border-radius: 26px;
+    }
+    button:focus-visible {
+      outline: 3px solid white;
+    }
+    #ui {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+    }
+    button {
+      pointer-events: auto;
+    }
+  </style>
+  <div id="stage"></div>
+  <canvas id="hud"></canvas>
+  <div id="loading">Patatos • En route pour la forêt…</div>
+  <div id="ui"></div>
+  <script type="module" src="/src/main.ts"></script>
+</html>

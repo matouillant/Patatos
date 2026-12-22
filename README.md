@@ -1,12 +1,12 @@
-# Patatos • Mission Champignons V5.4
+# Patatos • Mission Champignons V5.5
 
-[Ouvrir le jeu](https://matouillant.github.io/Patatos/?v=5.4)
+[Ouvrir le jeu](https://matouillant.github.io/Patatos/?v=5.5)
  
 [Découvrir les commandes, les bonus et les boss](V5.md)
 
 Toutes les recettes sont visibles ensemble. Les chiffres indiquent les quantités manquantes et une coche verte confirme que la quantité est dans le panier. Touche un portrait pour lui donner la priorité si plusieurs clients veulent la même variété. Chaque champignon est compté une seule fois. La pause permet de comparer les récompenses.
 
-Le panier contient 8 champignons (7 en Expert) avant bonus. Suis les halos dorés et touche **Cueillir**. Évite les crânes. Reviens à la boutique à pied ou par un portail violet. Une pression sur **Livrer** valide toutes les commandes prêtes et dépose les ingrédients des commandes partielles. Touche le panier pour trier les surplus.
+Le panier contient 8 champignons (7 en Expert) avant bonus. Suis les halos dorés et touche **Cueillir**. Évite les crânes. Reviens à la boutique à pied ou par un portail violet : toutes les commandes prêtes partent d’un coup et les ingrédients des commandes partielles sont déposés, en commençant par le client prioritaire. En Expert et en Rush, il faut toucher **Livrer**. Touche le panier pour trier les surplus.
 
 En mode Expert, un seul retard suffit à perdre. Rush dure 150 secondes. Au clavier, utilise les flèches, E pour cueillir et livrer, F pour frapper, 1 à 3 pour choisir un client et Échap pour la pause.
 
@@ -17,21 +17,38 @@ Trois difficultés se choisissent sur l’écran des commandes, dans les cinq mo
 | Délais | aucun | 2 retards maximum | délais raccourcis, 1 retard élimine |
 | Cœurs | 5 | 3 | 3 |
 | Essais | illimités | 3 défaites | 1 défaite |
-| Panier | 12, sans poids | 8 | 7 |
-| Cueillette et livraison | automatiques | au bouton | au bouton |
-| Boss | 2 coups, plus lent | 3 coups | 3 coups |
+| Panier | 12 | 8 | 7 |
+| Cueillette | automatique | au bouton | au bouton |
+| Livraison à la boutique | automatique | automatique | au bouton |
+| Poids des champignons | non | dès le monde 2 | oui |
+| Météo | non | dès le monde 3 | oui |
+| Invités | non | dès le monde 4, Rocky au monde 5 | oui |
+| Fanage et coffre | non | non | oui |
+| Boss | 2 coups, plus lent | 3 coups, furieux au dernier | 3 coups, furieux au dernier |
 | Étoiles | 2 maximum | 3 | 3 |
 
-En Facile, il n’y a ni crânes, ni voleurs, ni météo, ni commandes surprises. Le mode Rush garde les mêmes règles pour tous.
+En Facile, il n’y a ni crânes, ni voleurs, ni météo, ni commandes surprises. En Normal, chaque nouvelle règle est annoncée en rouge sur l’écran des commandes. Le mode Rush garde les mêmes règles pour tous : livraison au bouton, poids, météo, fanage et coffre.
 
 ## Développement
 
-Le dépôt publie la compilation statique à la racine. Décompresser Patatos-V5.4.zip dans un répertoire vide pour obtenir les sources et les ressources. Avec Node 22.12+ ou Node 24, exécuter `npm ci`, puis `npm run dev`. Lancer `npm test` pour les 260 simulations de service, dont 60 en Facile, puis `npm run build` et `npm run preview`. Publier le contenu de dist à la racine de GitHub Pages. Le script cache.mjs génère le service worker à partir des fichiers compilés.
+La racine du dépôt contient la version compilée que GitHub Pages publie. Les sources sont dans `sources/`. Les anciennes versions restent accessibles dans l’historique git.
+
+Avec Node 22.12+ ou Node 24, depuis `sources/` :
+
+- `npm ci` puis `npm run dev` pour travailler ;
+- `npm test` pour les simulations de service (dont 60 en Facile), les règles par monde et les combats ;
+- `npm run build` puis `node outils/parcours.cjs` pour un parcours réel au doigt dans Chromium (nécessite Playwright) ;
+- `npm run publier` pour compiler et remplacer les fichiers publiés à la racine, à valider ensuite avec git.
+
+Dans `sources/` :
 
 - src/stage.ts pilote la scène Phaser, les textures, le recyclage des sprites et les effets.
-- src/main.ts orchestre la simulation, les entrées, la caméra, le son et l'interface Canvas 2D.
+- src/main.ts orchestre la simulation, les entrées, la caméra et l'interface Canvas 2D.
+- src/sound.ts synthétise les huit musiques et les bruitages, sans fichier audio.
 - src/rig.ts contient les squelettes et les poses des cinq gardiens.
-- src/campaign.ts définit les parcours et les contrats.
+- src/campaign.ts définit les parcours, les contrats et les ennemis de chaque monde.
+- outils/creatures.mjs modélise les ennemis ; creatures-rendu.cjs et creatures-planche.py en tirent public/foes.webp.
+- cache.mjs génère le service worker à partir des fichiers compilés.
 - public contient les illustrations, les atlas, les polices et les licences.
 
 Le rendu utilise WebGL quand disponible et Canvas en secours. La progression locale utilise la clé patatos3. Le jeu fonctionne hors connexion après une première installation complète du cache sur HTTPS. Les simulations de livraison placent directement Patatos sur les objets pour tester les règles indépendamment des déplacements.
