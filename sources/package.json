@@ -1,0 +1,24 @@
+{
+  "name": "patatos",
+  "version": "5.5.0",
+  "description": "",
+  "scripts": {
+    "test": "node tests.cjs",
+    "dev": "vite",
+    "publier": "node outils/publier.mjs",
+    "build": "tsc && vite build --base=./ && node cache.mjs",
+    "preview": "vite preview"
+  },
+  "keywords": [],
+  "author": "",
+  "type": "module",
+  "dependencies": {
+    "phaser": "^3.90.0",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.8"
+  },
+  "devDependencies": {
+    "prettier": "^3.10.3"
+  },
+  "private": true
+}
