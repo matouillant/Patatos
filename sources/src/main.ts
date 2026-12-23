@@ -3925,11 +3925,21 @@ function drawMissile(a) {
       0x0b1621,
       0.7,
     );
-    // Halo sombre : la boule se détache des sapins enneigés.
+    // Teinte froide et contour net : la boule se détache des sapins enneigés.
     world
-      .image("light", 0, a.x - cam, G + lift - r, r * 3.5, r * 3.5, 0x0a2748, 1)
+      .image(
+        "objets",
+        "boule",
+        a.x - cam,
+        G + lift - r,
+        r * 2.25,
+        r * 2.25,
+        0x9fd4ff,
+        1,
+        a.x / r,
+      )
       .setDepth(2);
-    thrown("boule", a.x, G - r, r * 2.25, r * 2.25, a.x / r);
+    oval(a.x, G - r, r, r, "#ffffff00", "#174f96", 3.5);
     for (let j = 0; j < 4; j++)
       oval(
         a.x - Math.sign(a.vx) * (r + 6 + j * 9),
