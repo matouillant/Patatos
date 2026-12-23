@@ -66,6 +66,8 @@ let entered = 0,
 let step = 0,
   dir = 0;
 let save = {
+  tier: 2,
+  full: false,
   reputation: 3,
   expert: false,
   easy: false,
@@ -96,20 +98,97 @@ function persist() {
     localStorage.patatos3 = JSON.stringify(save);
   } catch {}
 }
+// Écran entier (monde) ; l'interface se dessine dans un cadre à l'abri des encoches.
+let view = { W: 0, H: 0, G: 0, S: 1 },
+  edge = { l: 0, t: 0, r: 0, b: 0 },
+  frameX = 0,
+  frameY = 0,
+  uiScale = 1;
+// Finesse du rendu : [interface, scène], du plus léger au plus net.
+const tiers = [
+  [1.25, 1],
+  [1.5, 1.35],
+  [2, 1.7],
+  [3, 2.5],
+];
+let tier = clamp(save.tier, 0, 3);
+function density(k: number) {
+  const big = max(innerWidth, innerHeight);
+  return min(tiers[tier][k], devicePixelRatio || 1, 2600 / big);
+}
+function safeEdges() {
+  let probe = document.getElementById("edges");
+  if (!probe) {
+    probe = document.createElement("div");
+    probe.id = "edges";
+    document.body.append(probe);
+  }
+  const c = getComputedStyle(probe),
+    px = (v: string) => parseFloat(v) || 0;
+  return {
+    l: px(c.paddingLeft),
+    t: px(c.paddingTop),
+    r: px(c.paddingRight),
+    b: px(c.paddingBottom),
+  };
+}
 function resize() {
   let w = innerWidth,
     h = innerHeight,
-    d = min(devicePixelRatio || 1, 2);
+    d = density(0);
   canvas.width = round(w * d);
   canvas.height = round(h * d);
+  edge = safeEdges();
   portrait = w / h < 1.12;
-  S = portrait ? min(w / 540, h / 610) : min(w / 610, h / 530);
+  // La barre d'accueil est fine : en paysage, on ne remonte pas toute l'interface pour elle.
+  if (!portrait) edge.b = max(0, edge.b - 12);
+  S = portrait ? min(w / 660, h / 700) : min(w / 610, h / 530);
+  uiScale = portrait
+    ? min((w - edge.l - edge.r) / 540, (h - edge.t - edge.b) / 610)
+    : S;
   W = w / S;
   H = h / S;
-  G = portrait ? min(H - 157, H * 0.59 + 65) : 390;
+  // En portrait, le sol descend juste au-dessus des commandes.
+  const tall = h / uiScale;
+  G = portrait
+    ? (max(
+        tall - 300 - edge.b / uiScale,
+        min(tall - (tall < 700 ? 157 : 236), tall * 0.59 + 65),
+      ) *
+        uiScale) /
+      S
+    : 390;
+  if (portrait && tall > 900) G = min(G, H * 0.69);
+  view = { W, H, G, S };
   ctx.setTransform(S * d, 0, 0, S * d, 0, 0);
   dirty = true;
-  held = {};
+}
+function framed(draw: () => void) {
+  const k = uiScale / S;
+  frameX = edge.l;
+  frameY = edge.t;
+  ctx.save();
+  ctx.translate(edge.l / S, edge.t / S);
+  ctx.scale(k, k);
+  W = (innerWidth - edge.l - edge.r) / uiScale;
+  H = (innerHeight - edge.t - edge.b) / uiScale;
+  G = (view.G * view.S - edge.t) / uiScale;
+  S = uiScale;
+  draw();
+  ({ W, H, G, S } = view);
+  frameX = frameY = 0;
+  ctx.restore();
+}
+// Voile qui couvre tout l'écran, marges comprises.
+function shade(c: string) {
+  rect(
+    -frameX / S - 1,
+    -frameY / S - 1,
+    innerWidth / S + 2,
+    innerHeight / S + 2,
+    0,
+    c,
+  );
 }
 resize();
 function begin(x, y, s = 1, r = 0) {
@@ -229,12 +308,71 @@ function hero(x, y, h, i = 0, face = 1, r = 0) {
   begin(x, y, 1, r);
   ctx.scale(face, 1);
   let a = h * 1.335;
-  tile(i, -a * 0.47, -a * 0.875, a);
+  // Grande image pour l'accueil et les écrans de fin, images animées ailleurs.
+  const big = i < 0,
+    img = world.textures
+      .get(big ? "portrait" : "hero")
+      .getSourceImage() as HTMLImageElement,
+    k = big ? -1 - i : i,
+    size = big ? 640 : 256;
+  ctx.drawImage(
+    img,
+    (k % 8) * size,
+    floor(k / 8) * size,
+    size,
+    size,
+    -a * 0.47,
+    -a * 0.875,
+    a,
+    a,
+  );
   end();
+}
+// Clignement régulier, avec parfois un double.
+const blinking = () => t % 3.7 < 0.13 || (t % 11.1 > 3.95 && t % 11.1 < 4.07);
+const bossNear = () =>
+  !count() && ["warn", "cast", "charge", "roar"].includes(boss.mode);
+// Choisit l'image de Patatos selon ce qu'il vit. Voir l'ordre dans outils/patatos.mjs.
+function mood() {
+  if (p.faint > 0) return 22;
+  if (p.trip) return 31;
+  if (p.daze > 0) return p.daze > 0.18 ? 20 : 21;
+  if (pose > 0) return pose > 0.2 ? 24 : 25;
+  if (glee > 0) return p.on ? 26 + (floor(t * 5) % 2) : 27;
+  if (!p.on) {
+    if (p.w > 330) return 16;
+    if (p.w > -260) return 17;
+    // La peur ne vient que s'il tombe de haut ou vers un trou.
+    const pit = holes.some(([a, b]) => p.x > a && p.x < b);
+    return pit || p.w < -620 ? 18 + (floor(t * 9) % 2) : 17;
+  }
+  if (squash > 0.05) return 29;
+  if (reach > 0) return 28;
+  if (abs(p.v) > 20) return 8 + (floor(t * 13) % 8);
+  if (p.sore > 0) return 21;
+  if (bossNear()) return 23;
+  const danger =
+    p.hp === 1 ||
+    foes.some((e) => !e.off && !e.stun && abs(e.x - p.x) < 130) ||
+    closeItem()?.k >= 4;
+  if (danger) return 6;
+  // Sans rien faire : il regarde autour, bâille, puis fait signe.
+  const wait = still % 12;
+  if (still > 3) {
+    if (wait > 3 && wait < 4) return 2;
+    if (wait > 4 && wait < 5) return 3;
+    if (wait > 6.5 && wait < 7.8) return 7;
+    if (wait > 9.5 && wait < 11.5) return 4 + (floor(t * 5) % 2);
+  }
+  return blinking() ? 1 : 0;
 }
 function change(s) {
   // Voile court entre deux lieux ; pause et choix de bonus restent immédiats.
-  if (!["pause", "perk", "basket", "offer"].some((a) => a === s || a === state))
+  if (
+    !["pause", "perk", "basket", "offer", "install"].some(
+      (a) => a === s || a === state,
+    )
+  )
     veil = 0.28;
   state = s;
   entered = t;
@@ -731,7 +869,7 @@ function deliver() {
   }
   // Rush replacements only enter the queue after the whole batch has settled.
   if (rush()) for (const i of plan.ready) restock(i);
-  pose = 0.3;
+  glee = 1.1;
   sfx("deliver");
   const n = plan.ready.length;
   if (score > before) pop(p.x, p.y + 118, "+" + (score - before) + " pièces");
@@ -780,6 +918,9 @@ function start() {
     clock =
     inv =
     pose =
+    glee =
+    reach =
+    still =
     ttl =
     buffer =
     coyote =
@@ -1120,8 +1261,10 @@ function ride(dt: number) {
   puff(p.x, 20, "#c8fbff");
 }
 function follow(dt: number) {
+  // En portrait, l'écran étroit regarde plus loin devant.
+  const room = W < 800 ? 108 : 54;
   let target = clamp(
-    p.x + clamp(p.v * 0.17, -54, 54) - W * 0.43,
+    p.x + clamp(p.v * 0.36, -room, room) - W * 0.43,
     0,
     max(0, limit() - W),
   );
@@ -1194,7 +1337,7 @@ function collect() {
 function take(o) {
   o.got = true;
   o.grow = clock + (eventKind === "pousse" ? 4 : 15);
-  pose = 0.32;
+  reach = 0.28;
   if (!bag[o.k]) fresh[o.k] = clock;
   bag[o.k]++;
   puff(ix(o), iy(o) + 22);
@@ -1257,13 +1400,32 @@ function power() {
     boss.time = 2.9;
   }
   puff(p.x, p.y + 5);
+  pose = 0.36;
   tell("Frappe ! Ennemis étourdis", 1);
+}
+// Appui très bref : petit saut. En Facile, le saut reste toujours entier.
+let hop = -9,
+  hopping = false,
+  from = 0,
+  pressed = 0,
+  glee = 0,
+  reach = 0,
+  still = 0;
+function release(held: number) {
+  // Appui très bref (en ms) : petit saut. Un appui normal garde toute sa hauteur.
+  if (easy() || held >= 60) return;
+  if (buffer > 0) hopping = true;
+  else if (t - hop < 0.2 && !p.on)
+    p.w = min(p.w, Math.sqrt(3400 * max(4, 68 - p.y + from)));
 }
 function leap() {
   if (p.daze > 0 || p.faint > 0 || p.trip) return;
   if (coyote > 0 || p.on || (save.up[0] && djump)) {
     if (!p.on && coyote <= 0) djump = 0;
-    p.w = 729 - burden() * 8;
+    p.w = hopping ? 480 : 729 - burden() * 8;
+    hopping = false;
+    hop = t;
+    from = p.y;
     ground = null;
     p.on = false;
     buffer = coyote = 0;
@@ -1601,6 +1763,7 @@ function fight(dt, last) {
       world.impact();
       puff(b.x, 85);
       sfx("hit");
+      glee = 0.9;
       b.struck = 0;
       freeze = 0.1;
       orbs = [];
@@ -1649,6 +1812,9 @@ function update(dt: number) {
   inv = max(0, inv - dt);
   coyote -= dt;
   buffer -= dt;
+  glee = max(0, glee - dt);
+  reach = max(0, reach - dt);
+  still = p.on && abs(p.v) < 20 ? still + dt : 0;
   cool = max(0, cool - dt);
   wave = max(0, wave - dt);
   for (let a of plats) {
@@ -1784,6 +1950,7 @@ function update(dt: number) {
         p.w = 452;
         puff(e.x, e.y + 20);
         sfx("stomp");
+        glee = 0.35;
       } else if (e.k === 2 && inv <= 0 && sum(bag)) {
         let lost = bag.findIndex((v) => v > 0);
         bag[lost]--;
@@ -1806,26 +1973,49 @@ function update(dt: number) {
   if (state !== "play") return;
   follow(dt);
 }
+let padMiddle = 0;
+function steer(now: string, x: number) {
+  if (now === "left") return x > padMiddle + 6 ? "right" : "left";
+  return x < padMiddle - 6 ? "left" : "right";
+}
 function area(a, x, y, w, h, label?) {
   if (!dirty || !a) return;
-  let el = document.createElement("button");
+  // Une zone déjà posée est déplacée, pas recréée : le doigt qui l'appuie n'est pas perdu.
+  const old = ([...ui.children] as any[]).find(
+    (e) => e.stale && e.dataset.action === a,
+  );
+  let el: any = old || document.createElement("button");
+  el.stale = false;
   el.setAttribute("aria-label", label || a);
   el.dataset.action = a;
   Object.assign(el.style, {
-    left: (x - w / 2) * S + "px",
-    top: (y - h / 2) * S + "px",
+    left: frameX + (x - w / 2) * S + "px",
+    top: frameY + (y - h / 2) * S + "px",
     width: w * S + "px",
     height: h * S + "px",
   });
+  if (old) return;
   el.onpointerdown = (e) => {
     audio();
     e.preventDefault();
     el.setPointerCapture(e.pointerId);
     held[e.pointerId] = a;
+    if (a === "jump") pressed = e.timeStamp;
     if (["left", "right", "jump", "pick", "power"].includes(a)) action(a);
   };
+  // Le pouce glisse d'une flèche à l'autre sans se lever.
+  if (a === "left" || a === "right")
+    el.onpointermove = (e) => {
+      const now = held[e.pointerId];
+      if (!now) return;
+      const next = steer(now, e.clientX);
+      if (next === now) return;
+      held[e.pointerId] = next;
+      dir = next === "left" ? -1 : 1;
+    };
   el.onpointerup = (e) => {
     delete held[e.pointerId];
+    if (a === "jump") release(e.timeStamp - pressed);
     if (
       !["left", "right", "jump", "pick", "power"].includes(a) &&
       document.elementFromPoint(e.clientX, e.clientY) === el
@@ -2001,7 +2191,14 @@ function title() {
   let px = portrait ? x : x + 214 * sc,
     hh = portrait ? min(270, max(144, y - ty - 130)) : 260 * sc;
   oval(px, y, hh * 0.45, 12, "#29352766");
-  hero(px, y - 3 + 4 * sin(3 * t), hh, 0, 1, 0.04 * sin(t * 2));
+  hero(
+    px,
+    y - 3 + 4 * sin(3 * t),
+    hh,
+    blinking() ? -2 : t % 6 > 4.6 && sin(t * 11) > 0 ? -3 : -1,
+    1,
+    0.04 * sin(t * 2),
+  );
   for (let f of [-1, 1]) {
     let a = px + hh * 0.44 * f;
     mushroom(a, y + 2, f === 1 ? 0 : 1, 1.35);
@@ -2022,9 +2219,15 @@ function title() {
   button("store", cx + 93, sy, 176, "Boutique", ink, 52);
   button("rush", cx, sy + 63, 247, "Rush  •  150 s", "#ff9e7d", 46);
   cash(70, 42);
-  txt("V5.5", 155, 42, 21, cream, brown, 4);
-  icon("sound", W - 108, 41);
-  icon("full", W - 42, 41);
+  txt("V5.6", 155, 42, 21, cream, brown, 4);
+  if (installed()) icon("sound", W - 42, 41);
+  else if (onTouch() && !fullscreen()) {
+    button("full", W - 99, 41, 174, "Plein écran", gold, 46);
+    icon("sound", W - 222, 41);
+  } else {
+    icon("sound", W - 108, 41);
+    icon("full", W - 42, 41);
+  }
 }
 function avatar(x, y, k, s = 1) {
   if (k >= 3) {
@@ -2117,7 +2320,7 @@ function gate(x: number, y: number) {
 }
 function storefront(x: number, y: number, s: number) {
   forest(true);
-  rect(0, 0, W, H, 0, "#08222a70");
+  shade("#08222a70");
   begin(x, y, s);
   rect(-280, -214, 560, 443, 32, "#321c1b");
   rect(
@@ -2210,6 +2413,30 @@ function storefront(x: number, y: number, s: number) {
   button("map", x + 109 * s, y + 167 * s, 194 * s, "Niveaux", gold, 48 * s);
 }
 
+// ---- Plein écran
+let back = "home";
+const fullscreen = () =>
+  !!(document.fullscreenElement || (document as any).webkitFullscreenElement);
+function canFill() {
+  const root = document.documentElement as any;
+  return !!(root.requestFullscreen || root.webkitRequestFullscreen);
+}
+function fill() {
+  if (fullscreen() || !canFill()) return;
+  const root = document.documentElement as any;
+  try {
+    (root.requestFullscreen || root.webkitRequestFullscreen)
+      .call(root, { navigationUI: "hide" })
+      ?.catch?.(() => {});
+  } catch {}
+}
+// Lancé depuis l'écran d'accueil du téléphone : déjà sans barre de navigateur.
+const installed = () =>
+  !fullscreen() &&
+  ((navigator as any).standalone ||
+    matchMedia("(display-mode: standalone), (display-mode: fullscreen)")
+      .matches);
+const onTouch = () => matchMedia("(pointer: coarse)").matches;
 function action(a: string) {
   if (a === "left" || a === "right") {
     dir = a === "left" ? -1 : 1;
@@ -2236,11 +2463,27 @@ function action(a: string) {
     dirty = true;
   }
   if (a === "full") {
-    try {
-      if (document.fullscreenElement) document.exitFullscreen();
-      else document.documentElement.requestFullscreen().catch(() => {});
-    } catch {}
+    if (fullscreen()) {
+      save.full = false;
+      (document.exitFullscreen || (document as any).webkitExitFullscreen)?.call(
+        document,
+      );
+    } else if (canFill()) {
+      save.full = true;
+      fill();
+    } else {
+      back = state;
+      change("install");
+    }
+    persist();
+    return;
   }
+  if (a === "back") {
+    change(back);
+    return;
+  }
+  // Le mode plein écran choisi une fois est repris à chaque partie.
+  if (save.full && ["go", "map", "rush", "start", "resume"].includes(a)) fill();
   if (a.startsWith("focus")) {
     selectClient(+a.slice(-1));
     return;
@@ -2346,7 +2589,7 @@ function panel() {
     s = min(1, (W - 24) / 580, (H - 16) / 482);
   if (state === "pause" && !count()) {
     forest(false);
-    rect(0, 0, W, H, 0, "#06162bba");
+    shade("#06162bba");
     txt(bosses[lev], x, y - 112, 36, cream, brown);
     txt(tips[lev], x, y - 50, 24, gold);
     txt(
@@ -2371,12 +2614,12 @@ function panel() {
   }
   if (state === "order" || state === "pause") {
     forest(false);
-    rect(0, 0, W, H, 0, "#06162b66");
+    shade("#06162b66");
     servicePanel();
     return;
   }
   forest(true);
-  rect(0, 0, W, H, 0, "#0c373974");
+  shade("#0c373974");
   begin(x, y, s);
   rect(-286, -227, 572, 461, 36, "#452e25");
   rect(-286, -231, 572, 459, 36, "#ffedbc", brown, 5);
@@ -2390,6 +2633,37 @@ function panel() {
   }
   function row(v, h = 55) {
     rect(x - 242 * s, y + (v - h / 2) * s, 484 * s, h * s, 17 * s, "#f9eac5");
+  }
+  if (state === "install") {
+    text("Jouer en plein écran", -181, 34);
+    text("Sur iPhone, installe Patatos sur ton écran d’accueil :", -138, 19);
+    const steps = [
+      "Touche Partager dans ton navigateur",
+      "Choisis « Sur l’écran d’accueil »",
+      "Ouvre Patatos avec sa nouvelle icône",
+    ];
+    steps.forEach((m, i) => {
+      const v = -78 + i * 66;
+      row(v, 58);
+      oval(x - 207 * s, y + v * s, 19 * s, 19 * s, gold, brown, 2);
+      text(i + 1 + "", v + 1, 22, brown, 40, -207);
+      text(m, v, 20, ink, 330, -5);
+      begin(x + 205 * s, y + v * s, s);
+      if (i === 0) {
+        path("M-7 -6 H-13 V17 H13 V-6 H7", null, "#2a7de1", 3);
+        path("M0 8 V-19 M-7 -12 L0 -19 L7 -12", null, "#2a7de1", 3);
+      } else if (i === 1) {
+        rect(-14, -14, 28, 28, 7, "#fff", ink, 3);
+        path("M0 -7 V7 M-7 0 H7", null, ink, 3);
+      } else {
+        rect(-18, -18, 36, 36, 9, "#8ed36a", brown, 2);
+        hero(0, 15, 27, 30);
+      }
+      end();
+    });
+    text("La progression y est séparée de celle du navigateur.", 117, 17);
+    btn("back", 0, 172, 218, "Compris");
+    return;
   }
   if (state === "offer") {
     text("Commande surprise", -179, 34);
@@ -2592,7 +2866,14 @@ function panel() {
       40,
     );
     if (win) {
-      hero(x - 125 * s, y + 2 * s, 118 * s, 0, 1, 0.05 * sin(t * 4));
+      hero(
+        x - 125 * s,
+        y + 2 * s - 9 * s * abs(sin(t * 5)),
+        118 * s,
+        26 + (floor(t * 3.2) % 2),
+        1,
+        0.05 * sin(t * 4),
+      );
       for (let j = 0; j < 3; j++) {
         const u = clamp((t - entered - 0.25 - j * 0.28) * 4, 0, 1),
           on = j < stars;
@@ -2604,7 +2885,8 @@ function panel() {
         );
       }
       confetti();
-    } else avatar(x, y - 67 * s, lev % 3, 1.3 * s);
+    } else
+      hero(x, y - 8 * s, 112 * s, t % 2.4 < 1.2 ? 21 : 6, 1, 0.03 * sin(t * 3));
     text(
       win ? "+" + earned + " pièces" : "Ta récolte est conservée.",
       29,
@@ -2690,7 +2972,7 @@ function confetti() {
 }
 function levelMap() {
   forest(true);
-  rect(0, 0, W, H, 0, "#06222ba8");
+  shade("#06222ba8");
   const gap = 14,
     top = 86,
     foot = 98,
@@ -2985,7 +3267,7 @@ function servicePanel() {
       );
   if (pause) {
     icon("sound", x + 229 * s, y - 199 * s);
-    icon("full", x - 229 * s, y - 199 * s);
+    if (!installed()) icon("full", x - 229 * s, y - 199 * s);
   }
   button(
     "map",
@@ -3109,13 +3391,13 @@ function board() {
     );
   else if (rush() || strikes)
     txt(
-      rush() ? Math.ceil(150 - clock) + "s" : "Retard " + strikes,
-      bx,
-      y + 30,
-      17,
+      rush() ? Math.ceil(150 - clock) + " s" : "Retard " + strikes,
+      W / 2,
+      y,
+      24,
       cream,
       ink,
-      4,
+      5,
     );
   if (sum(bag))
     rect(
@@ -3336,8 +3618,14 @@ function hud() {
     const bottom = W >= 850 || (fightNow && W >= 720),
       available = bottom ? W - (fightNow ? 480 : 564) : W - 30;
     let w = min(available, help.length * 10.4 + 30),
-      v = bottom ? H - 67 : portrait && H >= 795 ? H - 180 : H - 139;
-    const cx = bottom ? W / 2 - (fightNow ? 0 : 44) : x;
+      v = bottom ? H - 67 : portrait && H >= 795 ? H - 268 : H - 139;
+    // Tablette en portrait : l'aide se place à gauche du bouton Frappe.
+    const aside = portrait && H >= 700 && H < 795;
+    if (aside) {
+      w = min(w, W - 190);
+      v = H - 184;
+    }
+    const cx = bottom ? W / 2 - (fightNow ? 0 : 44) : aside ? 12 + w / 2 : x;
     rect(
       cx - w / 2,
       v - 16,
@@ -3350,7 +3638,13 @@ function hud() {
     );
     txt(help, cx, v, 18, cream, null, 0, "N", w - 15);
   }
+  // En portrait, Frappe passe au-dessus : plus de place entre les pouces.
+  const stacked = portrait && H >= 700;
   let y = H - (portrait ? 92 : 69);
+  const mid = 116.5,
+    side = edge.l / S,
+    under = H + edge.b / S;
+  padMiddle = frameX + mid * S;
   function control(a, cx, cy, r, label, c, sign = 0) {
     let press = Object.values(held).includes(a);
     begin(cx, cy + (press ? 4 : 0));
@@ -3379,20 +3673,32 @@ function hud() {
       txt(label, 0, 19, 17, brown);
     }
     end();
-    area(a, cx, cy, r * 2 + 4, r * 2 + 4, label);
+    // Zones sensibles plus larges que les boutons, jusqu'aux bords de l'écran.
+    let x0 = cx - r - 2,
+      x1 = cx + r + 2,
+      y0 = cy - r - 2,
+      y1 = cy + r + 2;
+    if (sign < 0) [x0, x1] = [-side, mid];
+    if (sign > 0) [x0, x1] = [mid, mid + 122];
+    if (a === "jump") x1 = W + edge.r / S;
+    if (sign || a === "jump") {
+      y0 -= sign ? 22 : 6;
+      y1 = under;
+    }
+    area(a, (x0 + x1) / 2, (y0 + y1) / 2, x1 - x0, y1 - y0, label);
   }
   control("left", 63, y, 47, "Gauche", "#24524f", -1);
   control("right", 170, y, 47, "Droite", "#24524f", 1);
   control(
     "power",
-    W - (fightNow ? 178 : 277),
-    y,
-    fightNow ? 48 : 41,
+    W - (stacked ? 121 : fightNow ? 178 : 277),
+    y - (stacked ? 103 : 0),
+    fightNow || stacked ? 48 : 41,
     "Frappe",
     cool ? "#555765" : "#7744ad",
   );
   if (!fightNow)
-    control("pick", W - 178, y, 48, label, activePick ? gold : "#e4d8b7");
+    control("pick", W - 181, y, 48, label, activePick ? gold : "#e4d8b7");
   control("jump", W - 65, y - 5, 52, "Sauter", "#99e970");
   if (portrait && H > 780)
     txt(
@@ -3430,6 +3736,7 @@ onkeydown = (e) => {
   else if (state === "play" && a) {
     e.preventDefault();
     held[e.code] = a;
+    if (a === "jump") pressed = e.timeStamp;
     action(a);
   } else if (state === "pause" && a === "pause") action("resume");
   else if (e.code === "Enter" && document.activeElement === document.body) {
@@ -3439,11 +3746,19 @@ onkeydown = (e) => {
     el?.click();
   }
 };
-onkeyup = (e) => delete held[e.code];
+onkeyup = (e) => {
+  if (keys[e.code] === "jump") release(e.timeStamp - pressed);
+  delete held[e.code];
+};
 window.onblur = changeIfHidden;
 function changeIfHidden() {
   if (state === "play") change("pause");
 }
+for (const e of ["fullscreenchange", "webkitfullscreenchange"])
+  document.addEventListener(e, () => {
+    if (!fullscreen()) changeIfHidden();
+    dirty = true;
+  });
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
     changeIfHidden();
@@ -3525,9 +3840,9 @@ function model(i, x, y, s) {
 function forest(home = false) {
   world.landscape(
     home ? 0 : lev,
-    W,
-    H,
-    G,
+    view.W,
+    view.H,
+    view.G,
     home ? 0 : cam,
     t,
     state === "home" ? "home" : "panel",
@@ -3538,6 +3853,11 @@ function danger(x: number, r: number) {
   const beat = 1 + 0.08 * sin(t * 16);
   oval(x, G, r * beat, r * 0.2 * beat, "#f9324588", cream, 2);
   txt("!", x, G - 32, 29, coral, cream, 4);
+}
+function thrown(frame, x: number, y: number, w: number, h: number, r: number) {
+  world
+    .image("objets", frame, x - cam, y + lift, w, h, 0xffffff, 1, r)
+    .setDepth(2);
 }
 function drawMissile(a) {
   const y = G - a.y;
@@ -3585,41 +3905,31 @@ function drawMissile(a) {
     );
     end();
   } else if (a.kind === "ice") {
-    begin(a.x, y - 4, 1, 0.06 * sin(t * 12));
-    path("M0 26 L-12 -8 L-7 -24 L8 -25 L13 -7Z", "#8fe4ff", "#2f86c4", 2.5);
-    path("M-1 17 L-6 -8 L-2 -20 L2 -8Z", "#f2fdff");
-    end();
+    thrown("glacon", a.x, y - 6, 36, 68, 0.06 * sin(t * 12));
   } else if (a.kind === "dart") {
     begin(a.x, y, 1, Math.atan2(-a.vy, a.vx));
-    for (let j = 1; j < 4; j++) oval(-14 - j * 11, 0, 7 - j, 3, "#fff3b03c");
-    path("M22 0 L-10 -8 L-16 0 L-10 8Z", gold, "#5b3413", 2.5);
-    path("M-2 -6 V6 M-8 -7 V7", null, "#2b1a12", 3.5);
+    for (let j = 1; j < 4; j++) oval(-20 - j * 12, 0, 8 - j, 3, "#fff3b04c");
     end();
+    thrown("dard", a.x, y, 62, 31, Math.atan2(-a.vy, a.vx));
   } else if (a.kind === "rock") {
-    begin(a.x, y - 26, 1, a.y * 0.02);
-    path(
-      "M-30 4 L-22 -21 L2 -29 L25 -17 L31 7 L15 27 L-14 26Z",
-      "#8d6f8c",
-      "#33233f",
-      3,
-    );
-    path("M-22 -19 L2 -27 L10 -10 L-12 -3Z", "#c3a5c2");
-    path("M11 2 L27 -11 L29 7 L15 24Z", "#604a6a");
-    end();
+    thrown("rocher", a.x, y - 26, 76, 76, a.y * 0.02);
   } else if (a.kind === "snow") {
     const r = a.r;
-    oval(a.x, G, r * 0.95, 6, "#0b162155");
-    begin(a.x, G - r, 1, a.x / r);
-    oval(0, 0, r, r, "#f4fbff", "#86b8dc", 3);
-    for (let j = 0; j < 5; j++)
-      oval(
-        cos(j * 1.3) * r * 0.55,
-        sin(j * 1.3) * r * 0.55,
-        r * 0.17,
-        r * 0.12,
-        "#c4e2f4",
-      );
-    end();
+    world.image(
+      "light",
+      0,
+      a.x - cam,
+      G + lift + 2,
+      r * 2.3,
+      13,
+      0x0b1621,
+      0.7,
+    );
+    // Halo sombre : la boule se détache des sapins enneigés.
+    world
+      .image("light", 0, a.x - cam, G + lift - r, r * 3.5, r * 3.5, 0x0a2748, 1)
+      .setDepth(2);
+    thrown("boule", a.x, G - r, r * 2.25, r * 2.25, a.x / r);
     for (let j = 0; j < 4; j++)
       oval(
         a.x - Math.sign(a.vx) * (r + 6 + j * 9),
@@ -3910,7 +4220,6 @@ function drawWorld(dt: number) {
   const base = G + lift;
   world.landscape(lev, W, H, base, cam, t, "play");
   begin(-cam, lift);
-  const tint = [0xffffff, 0xafffff, 0xcb99ff, 0xd3faff, 0xffb779][lev];
   let from = -16;
   for (const [a, b] of [...holes, [limit() + 100, limit() + 100]]) {
     world.floor(from, a, base, H, cam, lev, t, p.x);
@@ -3971,7 +4280,7 @@ function drawWorld(dt: number) {
         ctx.globalAlpha = 0.25;
         ctx.translate(p.x, G + 25);
         ctx.scale(1, -0.54);
-        hero(0, -p.y, 80, 0, p.face);
+        hero(0, -p.y, 80, mood(), p.face);
         ctx.restore();
       }
     }
@@ -4010,30 +4319,34 @@ function drawWorld(dt: number) {
           end();
         }
       }
-    } else
+    } else if (a.type !== "crack" && a.type !== "ice")
       world.image(
-        "props",
+        world.props(lev),
         "rock",
         x + a.w / 2 - cam,
         y + lift + 24,
         a.w * 1.07,
         65,
-        tint,
       );
 
     if (a.amp) txt("‹   ›", x + a.w / 2, y + 18, 24, cream, brown, 3);
-    if (a.type === "ice") {
-      rect(x, y - 5, a.w, 22, 10, "#72d3fa", "#dffaff", 3);
-      txt("❄   ❄   ❄", x + a.w / 2, y + 5, 16, ink);
-    }
-    if (a.type === "crack") {
-      rect(x, y - 3, a.w, 21, 5, a.crack ? coral : "#e9a160", brown, 2);
-      for (let j = 25; j < a.w; j += 45) {
-        begin(x + j, y);
-        path("M0 -3 L-8 9 L2 12 L-5 25", null, brown, 3);
-        end();
-      }
-    }
+    const deck = (frame: string, w: number, h: number, top: number) => {
+      // La planche tremble et rougit avant de céder.
+      const shake = a.crack ? sin(t * 60) * 1.6 : 0;
+      world.image(
+        "objets",
+        frame,
+        x + a.w / 2 - cam + shake,
+        y + lift + h * (0.5 - top) + abs(shake) * 0.6,
+        w,
+        h,
+        a.crack ? (sin(t * 22) > 0 ? 0xff9a86 : 0xffc2b2) : 0xffffff,
+        1,
+        shake * 0.008,
+      );
+    };
+    if (a.type === "ice") deck("glace", a.w * 1.05, a.w * 0.36, 0.2);
+    if (a.type === "crack") deck("planche", a.w * 1.08, 46, 0.36);
   }
   if (count())
     for (let x of doors)
@@ -4164,22 +4477,11 @@ function drawWorld(dt: number) {
     );
   if (p.on && !p.trip)
     world.image("light", 0, p.x - cam, base - p.y + 2, 83, 17, 0x0b1621, 0.78);
-  let i =
-    p.daze > 0 || p.faint > 0 || p.trip
-      ? 12
-      : pose > 0
-        ? 11
-        : !p.on
-          ? p.w > 0
-            ? 9
-            : 10
-          : abs(p.v) > 20
-            ? 1 + (floor(t * 14) % 8)
-            : 0;
+  const i = mood();
   if (p.sore > 0 && p.sore < 0.8 && !p.faint)
     ctx.globalAlpha = 0.72 + 0.28 * cos(t * 22);
   if (shield) oval(p.x, G - p.y - 42, 50, 53, "#73effd30", cream, 2);
-  let h = 111 + (!i ? 2 * sin(t * 4) : 0);
+  const h = 111 + (i < 8 ? 2 * sin(t * 4) : 0);
   // Écrasement à l'atterrissage, étirement en l'air ; les pieds restent au sol.
   const flex = calmMotion
     ? 0
@@ -4199,13 +4501,13 @@ function drawWorld(dt: number) {
           ? p.away * 0.55 * sin(min(1, (0.38 - p.daze) * 4.2) * PI * 0.8)
           : 0;
   const heroImage = world.image(
-    "atlas",
+    "hero",
     i,
     p.x - cam + 3 * p.face,
     base - p.y - h * 0.375 * (1 + flex),
     h * (1 - flex),
     h * (1 + flex),
-    p.sore > 1.1 ? 0xff8a70 : 0xffffff,
+    p.sore > 1.17 ? 0xff8a70 : p.sore > 1.05 ? 0xffc9b8 : 0xffffff,
     ctx.globalAlpha,
     tilt || p.on
       ? tilt || p.v * 0.00018
@@ -4227,7 +4529,7 @@ function drawWorld(dt: number) {
         7 + 2 * sin(q),
       );
     }
-  if (pose > 0)
+  if (pose > 0 || glee > 0)
     for (let f of [-1, 1])
       star(p.x + f * 35, G - p.y - 70 - 6 * sin(t * 16), 7, gold);
   if (!count() && boss.mode === "charge")
@@ -4302,41 +4604,94 @@ function frame(delta: number) {
     }
   }
   soundtrack();
-  if (dirty) ui.replaceChildren();
+  const redo = dirty;
+  if (dirty) for (const e of ui.children as any) e.stale = true;
   else if (state === "play") {
     let b = ui.querySelector("[data-action=pick]");
     if (b) b.setAttribute("aria-label", pickLabel());
   }
-  if (state === "home") title();
+  if (state === "home") framed(title);
   else if (state === "play") {
     drawWorld(delta);
-    hud();
-  } else panel();
+    framed(hud);
+  } else framed(panel);
   veil = max(0, veil - delta);
   if (veil && !calmMotion) {
     ctx.globalAlpha = veil / 0.28;
     rect(0, 0, W + 1, H + 1, 0, "#0b2a30");
     ctx.globalAlpha = 1;
   }
+  if (redo) for (const e of [...ui.children] as any[]) if (e.stale) e.remove();
   dirty = false;
+  watch(delta);
+}
+// Surveille la fluidité : allège le rendu s'il ralentit, l'affine si tout va bien.
+let lapse = 0,
+  laps = 0,
+  smooth = 0,
+  ceiling = 3,
+  trial = null,
+  locked = false;
+function watch(delta: number) {
+  if (state !== "play" || delta > 0.5) {
+    lapse = laps = 0;
+    return;
+  }
+  lapse += delta;
+  laps++;
+  if (lapse < 3) return;
+  const fps = laps / lapse;
+  lapse = laps = 0;
+  if (trial) {
+    // Aucun gain : c'est l'écran ou l'économie d'énergie qui limite, pas le rendu.
+    if (fps < trial.fps * 1.12) {
+      locked = true;
+      retune(trial.tier);
+    }
+    trial = null;
+    return;
+  }
+  if (fps < 48) {
+    smooth = 0;
+    if (tier > 0 && !locked) {
+      trial = { fps, tier };
+      ceiling = tier - 1;
+      retune(tier - 1);
+    }
+  } else if (fps > 56 && ++smooth >= 3 && tier < ceiling && !locked) {
+    smooth = 0;
+    retune(tier + 1);
+  }
+}
+function retune(next: number) {
+  tier = save.tier = next;
+  persist();
+  refit();
+}
+function refit() {
+  resize();
+  world.low = tier === 0;
+  world.scale.resize(
+    round(innerWidth * density(1)),
+    round(innerHeight * density(1)),
+  );
 }
 function boot() {
-  const d = () =>
-    min(1.7, devicePixelRatio || 1, 2048 / max(innerWidth, innerHeight));
   const scene = new Stage((stage) => {
     world = stage;
     document.querySelector("#loading")?.remove();
     change("home");
+    refit();
     window.addEventListener("resize", () => {
-      resize();
-      stage.scale.resize(round(innerWidth * d()), round(innerHeight * d()));
+      held = {};
+      refit();
     });
   }, frame);
   new Phaser.Game({
     type: Phaser.AUTO,
     parent: "stage",
-    width: round(innerWidth * d()),
-    height: round(innerHeight * d()),
+    width: round(innerWidth * density(1)),
+    height: round(innerHeight * density(1)),
     scene,
     backgroundColor: "#142738",
     input: { touch: false, mouse: false, keyboard: false },

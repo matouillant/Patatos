@@ -111,3 +111,10 @@ for(let l=0;l<5;l++)for(const rage of[false,true]){order(l);start();loaded=need.
  let ended=false;for(let i=0;i<900&&!ended;i++){tick(1);ended=boss.mode==='stun'}
  assert(ended);assert(p.hp<99,'attaque inoffensive '+l);assert.equal(state,'play')}
 console.log('Règles par monde, ennemis et attaques spéciales validés')
+// Saut dosé : bref = petit saut, normal = saut entier, jamais raccourci en Facile
+{const height=(ms)=>{order(0);start();foes=[];plats=[];holes=[];spikes=[];items=[];proposed=true;nextEvent=1e9;resetAt(900);tick(2)
+ action('jump');const n=floor(ms/10);if(n)tick(n);release(ms);let top=0;for(let i=0;i<115;i++){tick(1);top=max(top,p.y)}assert(p.on);return top}
+setDifficulty(1);const short=[5,30,55].map(height),long=[60,90,300].map(height);for(const h of short)assert(h>50&&h<85,'petit saut '+h);for(const h of long)assert(h>145,'saut entier '+h)
+setDifficulty(0);assert(height(5)>145);setDifficulty(1)
+padMiddle=100;assert.equal(steer('left',90),'left');assert.equal(steer('left',120),'right');assert.equal(steer('right',103),'right');assert.equal(steer('right',80),'left')
+console.log('Saut dosé et glissement validés : '+short.map(round)+' / '+long.map(round))}
