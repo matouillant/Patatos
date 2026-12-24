@@ -6,7 +6,11 @@ import { Sound, Fx } from "./sound";
 const speaker = new Sound();
 let world: Stage;
 const canvas = document.querySelector<HTMLCanvasElement>("#hud");
-let ctx = canvas.getContext("2d");
+const hudPen = canvas.getContext("2d");
+// Toile des effets rares du monde (onde, geyser, brume), sous l'interface.
+const fxCanvas = document.querySelector<HTMLCanvasElement>("#fx"),
+  fxPen = fxCanvas.getContext("2d");
+let ctx = hudPen;
 const ui = document.querySelector<HTMLElement>("#ui"),
   PI = Math.PI,
   { sin, cos, min, max, abs, floor, round } = Math,
@@ -58,6 +62,7 @@ const calmMotion =
   typeof matchMedia === "function" &&
   matchMedia("(prefers-reduced-motion: reduce)").matches;
 let freeze = 0,
+  inked = false,
   act: Pose;
 let entered = 0,
   veil = 0,
@@ -66,7 +71,8 @@ let entered = 0,
 let step = 0,
   dir = 0;
 let save = {
-  tier: 2,
+  sharp: 2,
+  top: 3,
   full: false,
   reputation: 3,
   expert: false,
@@ -111,7 +117,7 @@ const tiers = [
   [2, 1.7],
   [3, 2.5],
 ];
-let tier = clamp(save.tier, 0, 3);
+let tier = clamp(save.sharp, 0, 3);
 function density(k: number) {
   const big = max(innerWidth, innerHeight);
   return min(tiers[tier][k], devicePixelRatio || 1, 2600 / big);
@@ -142,10 +148,11 @@ function resize() {
   portrait = w / h < 1.12;
   // La barre d'accueil est fine : en paysage, on ne remonte pas toute l'interface pour elle.
   if (!portrait) edge.b = max(0, edge.b - 12);
-  S = portrait ? min(w / 660, h / 700) : min(w / 610, h / 530);
+  // En paysage, le monde est un peu plus large que l'interface : tout tient sans monter la caméra.
+  S = portrait ? min(w / 660, h / 700) : min(w / 700, h / 615);
   uiScale = portrait
     ? min((w - edge.l - edge.r) / 540, (h - edge.t - edge.b) / 610)
-    : S;
+    : min(w / 610, h / 530);
   W = w / S;
   H = h / S;
   // En portrait, le sol descend juste au-dessus des commandes.
@@ -157,10 +164,14 @@ function resize() {
       ) *
         uiScale) /
       S
-    : 390;
+    : (390 * uiScale) / S;
   if (portrait && tall > 900) G = min(G, H * 0.69);
   view = { W, H, G, S };
-  ctx.setTransform(S * d, 0, 0, S * d, 0, 0);
+  hudPen.setTransform(S * d, 0, 0, S * d, 0, 0);
+  const soft = min(d, 1.5);
+  fxCanvas.width = round(w * soft);
+  fxCanvas.height = round(h * soft);
+  fxPen.setTransform(S * soft, 0, 0, S * soft, 0, 0);
   dirty = true;
 }
 function framed(draw: () => void) {
@@ -201,6 +212,7 @@ function end() {
   ctx.restore();
 }
 function paint(c, b, w = 2) {
+  inked = true;
   if (c) {
     ctx.fillStyle = c;
     ctx.fill();
@@ -221,8 +233,14 @@ function rect(x, y, w, h, r, c, b?, l?) {
   ctx.roundRect(x, y, w, h, r);
   paint(c, b, l);
 }
+const traces = new Map<string, Path2D>();
 function path(d, c, b?, w = 2) {
-  let z = new Path2D(d);
+  let z = traces.get(d);
+  if (!z) {
+    if (traces.size > 200) traces.clear();
+    traces.set(d, (z = new Path2D(d)));
+  }
+  inked = true;
   if (c) {
     ctx.fillStyle = c;
     ctx.fill(z);
@@ -250,6 +268,7 @@ function txt(
   font = "L",
   width = 2000,
 ) {
+  inked = true;
   ctx.fillStyle = c;
   ctx.font = size + "px " + font + ",sans-serif";
   ctx.textAlign = "center";
@@ -411,7 +430,7 @@ const clients = ["Lila", "Roux", "Basile", "Oscar", "Rocky", "Le Roi"],
   prices = [60, 80, 100],
   times = [90, 155, 185, 235, 310];
 const lessons = [
-  "Saute sur les escargots. Évite les crânes.",
+  "Marche sur les champignons demandés. Saute par-dessus les crânes.",
   "Les pontons orange bougent. Reviens livrer en plusieurs fois.",
   "Le bois fissuré cède. La frappe révèle les faux champignons.",
   "Sur la glace, freine tôt. Saute au-dessus des hérissons.",
@@ -629,7 +648,6 @@ let clientsNow: ReturnType<typeof contract>[],
   wave,
   boss,
   checkpoint,
-  lift,
   stageEnd,
   deathCount,
   score,
@@ -665,7 +683,8 @@ const rush = () => mode === "rush",
   weathered = () => full() || (!relaxed && lev >= 2),
   invites = () => !rush() && !relaxed && (expert || lev >= 3),
   chest = () => full(),
-  autoDeliver = () => !full(),
+  // Facile et Normal : cueillette et livraison en marchant. Expert et Rush : au bouton.
+  handsFree = () => !full(),
   active = () => clientsNow[focusId];
 let bonusQueue = 0,
   receipt = "";
@@ -927,7 +946,6 @@ function start() {
     runCoins =
     cool =
     wave =
-    lift =
     deathCount =
     score =
     shield =
@@ -1045,7 +1063,9 @@ function start() {
       let ledge = plat(x + 596, 178, 132);
       item(66, 6, ledge);
     }
-    if (i % 2 || lev === 4) item(x + 463, 5, null, lev >= 2 ? "fake" : "");
+    if (i % 2 || lev === 4)
+      // En Normal un crâne blesse au contact : il laisse la place de sauter, loin des trous et des rondes.
+      item(x + (handsFree() ? 640 : 463), 5, null, lev >= 2 ? "fake" : "");
     if (i === 0 || i === 2 || i === 4 || i === 6 || (i === 7 && lev === 4))
       item(x + 579, get());
     if (i > 0 && lev >= 1) {
@@ -1060,12 +1080,12 @@ function start() {
     if (lev >= 2 && i % 2 === 1) item(26, 4, a, "bomb");
 
     if (branch) {
-      const upper = tall ? b : plat(x + 326, r ? 194 : 210, 149, "canopy");
+      const upper = tall ? b : plat(x + 326, r ? 184 : 190, 149, "canopy");
       upper.type = "canopy";
-      const bridge = plat(x + 517, 225, 164, "canopy");
+      const bridge = plat(x + 517, 198, 164, "canopy");
       if (!tall) item(68, 6, upper);
       item(88, (orderSeed + i + 2) % 4, bridge);
-      const jump = plat(x + 708, 208, 112, "gate");
+      const jump = plat(x + 708, 195, 112, "gate");
       shortcuts.push({ x: jump.x + 56, y: jump.y, to: x + 737 + 80 });
     }
     if (i === 0) doors.push(x + 686);
@@ -1163,7 +1183,6 @@ function resetAt(x) {
   ground = null;
   cam = clamp(x - W * 0.4, 0, max(0, limit() - W));
   if (!count() && W < 635) cam = clamp(x - W / 2, stageEnd, limit() - W);
-  lift = 0;
   inv = 2;
 }
 // Recul du côté opposé au coup, sauf s'il pousserait Patatos dans un trou.
@@ -1270,7 +1289,6 @@ function follow(dt: number) {
   );
   if (!count() && W < 635) target = clamp(p.x - W / 2, stageEnd, limit() - W);
   cam += (target - cam) * min(1, dt * 6);
-  lift += (max(0, p.y - (G - 229)) - lift) * min(1, dt * 12);
 }
 function win() {
   if (rush()) {
@@ -1308,6 +1326,7 @@ function collect() {
     sfx("portal");
     return;
   }
+  if (handsFree()) return;
   let o = closeItem();
   if (!o) {
     tell("Approche-toi pour cueillir", 1);
@@ -1358,24 +1377,32 @@ function take(o) {
   else if (!target() || sum(bag) === cap())
     tell("Retour par un portail ou à gauche");
 }
-// Facile : marcher sur un champignon utile le cueille.
-// Facile et Normal : la livraison part dès l'arrivée à la boutique.
+// Facile et Normal : marcher sur un champignon demandé le cueille, jamais un surplus.
+// La livraison part dès l'arrivée à la boutique. Toucher un crâne blesse.
 function assist() {
   if (!count()) return;
-  if (easy())
+  if (handsFree())
     for (const o of items) {
-      if (sum(bag) >= cap()) break;
-      if (
-        !o.got &&
-        o.k < 4 &&
-        !o.a?.hide &&
+      if (o.got || o.k > 5 || o.a?.hide || !visible(o)) continue;
+      const dx = abs(ix(o) - p.x),
+        dy = p.y - iy(o);
+      if (o.k > 3) {
+        // Les crânes à mèche explosent d'eux-mêmes.
+        if (o.special === "bomb" || dx > 25 || dy < -8 || dy > 34 || inv > 0)
+          continue;
+        o.got = true;
+        puff(ix(o), iy(o) + 18, "#a45cff");
+        hit(o.special === "fake" ? "Faux champignon !" : "Crâne !", ix(o));
+        if (state !== "play") return;
+      } else if (
+        sum(bag) < cap() &&
         remaining(o.k) > 0 &&
-        abs(ix(o) - p.x) < (save.up[2] ? 62 : 42) &&
-        abs(iy(o) - p.y) < 46
+        dx < (save.up[2] ? 62 : 42) &&
+        abs(dy) < 46
       )
         take(o);
     }
-  if (autoDeliver() && nearShop() && p.on && splitBasket().units) deliver();
+  if (handsFree() && nearShop() && p.on && splitBasket().units) deliver();
 }
 function power() {
   if (cool > 0) return;
@@ -2219,7 +2246,7 @@ function title() {
   button("store", cx + 93, sy, 176, "Boutique", ink, 52);
   button("rush", cx, sy + 63, 247, "Rush  •  150 s", "#ff9e7d", 46);
   cash(70, 42);
-  txt("V5.6", 155, 42, 21, cream, brown, 4);
+  txt("V5.7", 155, 42, 21, cream, brown, 4);
   if (installed()) icon("sound", W - 42, 41);
   else if (onTouch() && !fullscreen()) {
     button("full", W - 99, 41, 174, "Plein écran", gold, 46);
@@ -2264,6 +2291,128 @@ function glow(x, y, r, c) {
   q.addColorStop(1, c.slice(0, 7) + "00");
   oval(x, y, r, r, q);
 }
+// Petits dessins fixes, peints une fois puis affichés par la carte graphique : [largeur, hauteur, dessin].
+const stamps: Record<string, [number, number, () => void]> = {
+  star: [28, 34, () => star(0, 0, 16, "#ffffff")],
+  dot: [22, 22, () => oval(0, 0, 10, 10, "#ffffff")],
+  coin: [38, 38, () => coin(0, 0, 17)],
+  ring: [74, 70, () => oval(0, 0, 34, 32, null, "#fff7c0", 3)],
+  ringbad: [74, 70, () => oval(0, 0, 34, 32, null, "#ff5543", 3)],
+  bubble: [106, 112, () => oval(0, 0, 50, 53, "#73effd30", cream, 2)],
+  bang: [20, 36, () => txt("!", 0, 0, 27, coral, cream, 3)],
+  n1: [24, 34, () => txt("1", 0, 0, 23, coral, cream, 3)],
+  n2: [24, 34, () => txt("2", 0, 0, 23, coral, cream, 3)],
+  doubt: [22, 28, () => txt("?", 0, 0, 19, brown, cream, 2)],
+  swing: [66, 34, () => txt("‹   ›", 0, 0, 24, cream, brown, 3)],
+  sway: [52, 28, () => txt("‹   ›", 0, 0, 18, gold, brown, 3)],
+  marker: [32, 22, () => path("M-12 -7 H12 L0 6Z", gold, brown, 3)],
+  livrer: [112, 32, () => sign("LIVRER")],
+  boutique: [112, 32, () => sign("BOUTIQUE")],
+  portal: [
+    114,
+    34,
+    () => {
+      rect(-54, -14, 108, 28, 14, "#372450", "#ebcaff", 2);
+      txt("Boutique", 0, 0, 17);
+    },
+  ],
+  skull: [
+    28,
+    30,
+    () => {
+      oval(0, 0, 11, 9, cream, ink);
+      rect(-6, 4, 12, 8, 3, cream);
+      for (const f of [-1, 1]) oval(f * 4, 0, 3, 3, ink);
+    },
+  ],
+  arrows: [
+    40,
+    36,
+    () => {
+      for (const [c, w] of [
+        [ink, 10],
+        ["#aaffee", 5],
+      ] as [string, number][])
+        path("M-13 -10 L-2 0 L-13 10 M1 -10 L12 0 L1 10", null, c, w);
+    },
+  ],
+  crown: [
+    56,
+    40,
+    () => {
+      ctx.translate(0, 27);
+      path(
+        "M-16 -14 L-23 -34 L-8 -25 L0 -41 L9 -25 L22 -34 L16 -14Z",
+        gold,
+        brown,
+        2.5,
+      );
+    },
+  ],
+  wall: [30, 104, () => rect(-11.5, -49, 23, 98, 6, brown, gold, 4)],
+};
+function sign(label: string) {
+  rect(-53, -13, 106, 26, 8, "#46271d", "#f0b655", 2);
+  txt(label, 0, 0, 17, cream);
+}
+function bake() {
+  const k = 3,
+    sheet = world.textures.createCanvas("stamps", 1024, 1024);
+  let x = 0,
+    y = 0,
+    row = 0;
+  ctx = sheet.context;
+  for (const [name, [w, h, draw]] of Object.entries(stamps)) {
+    if (x + w * k > 1024) {
+      x = 0;
+      y += row + 2;
+      row = 0;
+    }
+    ctx.save();
+    ctx.setTransform(k, 0, 0, k, x + (w * k) / 2, y + (h * k) / 2);
+    ctx.lineJoin = ctx.lineCap = "round";
+    draw();
+    ctx.restore();
+    sheet.add(name, 0, x, y, w * k, h * k);
+    x += w * k + 2;
+    row = max(row, h * k);
+  }
+  sheet.refresh();
+  ctx = hudPen;
+}
+function put(
+  name: string,
+  x: number,
+  y: number,
+  s = 1,
+  depth = 0,
+  r = 0,
+  a = 1,
+) {
+  const [w, h] = stamps[name],
+    image = world.image(
+      "stamps",
+      name,
+      x - cam,
+      y,
+      w * s,
+      h * s,
+      0xffffff,
+      a,
+      r,
+    );
+  if (depth) image.setDepth(depth);
+  return image;
+}
+const tints = new Map<string, number>();
+function tinted(c: string) {
+  let n = tints.get(c);
+  if (n === undefined) tints.set(c, (n = parseInt(c.slice(1, 7), 16)));
+  return n;
+}
+function spark(x: number, y: number, size: number, c = gold, depth = 2) {
+  put("star", x, y, size / 16, depth).setTint(tinted(c));
+}
 function market(base: number) {
   const x = 111 - cam;
   world.image("shop", 0, x, base - 103, 220, 220);
@@ -2293,30 +2442,22 @@ function market(base: number) {
     id < 3 ? 74 : 61,
   );
   if (abs(p.x - 111) < 75 && p.y < 45) return;
-  begin(111, G - 23);
-  rect(-53, -13, 106, 26, 8, "#46271d", "#f0b655", 2);
-  txt(nearShop() && sum(bag) ? "LIVRER" : "BOUTIQUE", 0, 0, 17, cream);
-  end();
+  put(nearShop() && sum(bag) ? "livrer" : "boutique", 111, G - 23);
 }
 function gate(x: number, y: number) {
   const distance = abs(p.x - x),
     open = clamp((155 - distance) / 74, 0, 1);
   const a = x - cam,
-    b = y + lift;
+    b = y;
   if (open < 1) world.image("craft", "0", a, b - 61, 141, 148);
   if (open > 0) world.image("craft", "1", a, b - 61, 141, 148, 0xffffff, open);
   world.light(a, b - 51, 68, 0x985aff, 0.16 + open * 0.49);
   for (const f of [-1, 1]) world.light(a + f * 49, b - 70, 24, 0xffba39, 0.52);
   for (let j = 0; j < 7; j++) {
     let u = t * 1.6 + j * 2.4;
-    star(x + cos(u) * 31, y - 57 + sin(u) * 39, 2 + open * 3, "#ffe7ff");
+    spark(x + cos(u) * 31, y - 57 + sin(u) * 39, 2 + open * 3, "#ffe7ff", 0);
   }
-  if (open > 0.48 && p.y < 45) {
-    begin(x, y - 142 + sin(t * 3) * 2);
-    rect(-54, -14, 108, 28, 14, "#372450", "#ebcaff", 2);
-    txt("Boutique", 0, 0, 17);
-    end();
-  }
+  if (open > 0.48 && p.y < 45) put("portal", x, y - 142 + sin(t * 3) * 2);
 }
 function storefront(x: number, y: number, s: number) {
   forest(true);
@@ -2616,6 +2757,18 @@ function panel() {
     forest(false);
     shade("#06162b66");
     servicePanel();
+    // Mesure discrète, utile pour régler la fluidité sur un téléphone précis.
+    if (state === "pause" && fps)
+      txt(
+        round(fps) + " images/s • netteté " + (tier + 1) + "/4",
+        portrait ? W / 2 : 104,
+        H - 14,
+        14,
+        cream,
+        ink,
+        3,
+        "N",
+      );
     return;
   }
   forest(true);
@@ -3085,6 +3238,12 @@ function pickLabel() {
   }
   return portal() ? "Retour" : "Cueillir";
 }
+// Le bouton d'action : permanent en Expert et en Rush, sinon seulement quand il sert.
+function contextual() {
+  if (!count()) return false;
+  const label = pickLabel();
+  return !handsFree() || !["Cueillir", "Déposer"].includes(label);
+}
 function servicePanel() {
   let x = W / 2,
     y = H / 2,
@@ -3531,9 +3690,13 @@ function hud() {
     n = sum(bag),
     fightNow = !count(),
     c = active();
+  // Patatos saute derrière les commandes : elles deviennent transparentes.
+  ctx.globalAlpha = aloft() ? 0.3 : 1;
   board();
+  ctx.globalAlpha = 1;
   let label = pickLabel(),
-    activePick = label !== "Cueillir" || !!o;
+    activePick = label !== "Cueillir" || !!o,
+    context = contextual();
   let help =
     ttl > 0
       ? toast
@@ -3571,10 +3734,14 @@ function hud() {
                   : o?.special === "bomb"
                     ? "Frappe ou éloigne-toi !"
                     : o?.special === "fake" && !o.revealed
-                      ? "Doute ? Utilise Frappe"
+                      ? handsFree()
+                        ? "Piège ! Saute ou utilise Frappe"
+                        : "Doute ? Utilise Frappe"
                       : o?.k >= 4
-                        ? "Crâne • Ne cueille pas !"
-                        : o
+                        ? handsFree()
+                          ? "Crâne • Saute par-dessus !"
+                          : "Crâne • Ne cueille pas !"
+                        : o && !handsFree()
                           ? remaining(o.k) > 0
                             ? "Pour " +
                               clients[
@@ -3601,7 +3768,7 @@ function hud() {
   if (!help && rush() && !fightNow)
     help = "Score " + (score + runCoins) + "  •  Record " + save.record;
   if (clock < 3 && lev === 0 && !fightNow && ttl <= 0 && !o && !nearShop())
-    help = easy()
+    help = handsFree()
       ? "Marche sur les champignons qui brillent pour les cueillir"
       : "Un panier pour tous • Touche un client pour le servir en premier";
   if (
@@ -3616,7 +3783,8 @@ function hud() {
     help = eventText[eventKind] + " • " + Math.ceil(eventEnd - clock) + " s";
   if (help) {
     const bottom = W >= 850 || (fightNow && W >= 720),
-      available = bottom ? W - (fightNow ? 480 : 564) : W - 30;
+      roomy = fightNow || !context,
+      available = bottom ? W - (roomy ? 480 : 600) : W - 30;
     let w = min(available, help.length * 10.4 + 30),
       v = bottom ? H - 67 : portrait && H >= 795 ? H - 268 : H - 139;
     // Tablette en portrait : l'aide se place à gauche du bouton Frappe.
@@ -3625,7 +3793,7 @@ function hud() {
       w = min(w, W - 190);
       v = H - 184;
     }
-    const cx = bottom ? W / 2 - (fightNow ? 0 : 44) : aside ? 12 + w / 2 : x;
+    const cx = bottom ? W / 2 - (roomy ? 0 : 58) : aside ? 12 + w / 2 : x;
     rect(
       cx - w / 2,
       v - 16,
@@ -3689,16 +3857,25 @@ function hud() {
   }
   control("left", 63, y, 47, "Gauche", "#24524f", -1);
   control("right", 170, y, 47, "Droite", "#24524f", 1);
+  // Sans bouton Cueillir, Frappe garde toujours la même place à côté de Sauter.
+  const beside = fightNow || handsFree();
   control(
     "power",
-    W - (stacked ? 121 : fightNow ? 178 : 277),
+    W - (stacked ? 121 : beside ? 178 : 277),
     y - (stacked ? 103 : 0),
-    fightNow || stacked ? 48 : 41,
+    beside || stacked ? 48 : 41,
     "Frappe",
     cool ? "#555765" : "#7744ad",
   );
-  if (!fightNow)
-    control("pick", W - 181, y, 48, label, activePick ? gold : "#e4d8b7");
+  if (context)
+    control(
+      "pick",
+      W - (stacked || !handsFree() ? 181 : 291),
+      y,
+      48,
+      label,
+      activePick ? gold : "#e4d8b7",
+    );
   control("jump", W - 65, y - 5, 52, "Sauter", "#99e970");
   if (portrait && H > 780)
     txt(
@@ -3855,9 +4032,7 @@ function danger(x: number, r: number) {
   txt("!", x, G - 32, 29, coral, cream, 4);
 }
 function thrown(frame, x: number, y: number, w: number, h: number, r: number) {
-  world
-    .image("objets", frame, x - cam, y + lift, w, h, 0xffffff, 1, r)
-    .setDepth(2);
+  world.image("objets", frame, x - cam, y, w, h, 0xffffff, 1, r).setDepth(2);
 }
 function drawMissile(a) {
   const y = G - a.y;
@@ -3915,23 +4090,14 @@ function drawMissile(a) {
     thrown("rocher", a.x, y - 26, 76, 76, a.y * 0.02);
   } else if (a.kind === "snow") {
     const r = a.r;
-    world.image(
-      "light",
-      0,
-      a.x - cam,
-      G + lift + 2,
-      r * 2.3,
-      13,
-      0x0b1621,
-      0.7,
-    );
+    world.image("light", 0, a.x - cam, G + 2, r * 2.3, 13, 0x0b1621, 0.7);
     // Teinte froide et contour net : la boule se détache des sapins enneigés.
     world
       .image(
         "objets",
         "boule",
         a.x - cam,
-        G + lift - r,
+        G - r,
         r * 2.25,
         r * 2.25,
         0x9fd4ff,
@@ -4108,20 +4274,16 @@ function drawBoss(dt: number, base: number) {
     );
   const at = poser(lev, size, act);
   if (!lev) {
-    const [cx, cy] = at(0.21, 0.42);
-    begin(
-      b.x + cx,
-      G - b.y + cy + 26,
+    const [cx, cy] = at(0.21, 0.42),
+      r = (act.spin + act.lean) * act.face;
+    put(
+      "crown",
+      b.x + cx + sin(r) * 36,
+      G - b.y + cy + 26 - cos(r) * 36,
       1.35,
-      act.spin * act.face + act.lean * act.face,
+      2,
+      r,
     );
-    path(
-      "M-16 -14 L-23 -34 L-8 -25 L0 -41 L9 -25 L22 -34 L16 -14Z",
-      gold,
-      brown,
-      2.5,
-    );
-    end();
   }
   // Terre soulevée quand Foreuse creuse.
   if (lev === 2 && (deep || (charging && b.time > -0.3)))
@@ -4143,7 +4305,7 @@ function drawBoss(dt: number, base: number) {
     const cy = G - b.y + (b.mode === "die" ? -115 : hy - 8);
     for (let j = 0; j < 4; j++) {
       const q = t * 4.2 + (j * PI) / 2;
-      star(
+      spark(
         b.x + (b.mode === "die" ? 0 : hx) + cos(q) * 40,
         cy + sin(q) * 10,
         10 + 2.5 * sin(q),
@@ -4227,75 +4389,81 @@ function drawFoe(e, base: number) {
   );
 }
 function drawWorld(dt: number) {
-  const base = G + lift;
+  const base = G;
   world.landscape(lev, W, H, base, cam, t, "play");
-  begin(-cam, lift);
+  begin(-cam, 0);
   let from = -16;
   for (const [a, b] of [...holes, [limit() + 100, limit() + 100]]) {
     world.floor(from, a, base, H, cam, lev, t, p.x);
     if (a < cam + W && b > cam) {
-      const lava = lev === 4;
-      begin(a, G + 18);
-      const width = b - a;
-      for (let layer = 0; layer < 3; layer++) {
-        ctx.beginPath();
-        for (let dx = 0; dx < width + 4; dx += 4) {
-          const q = min(dx, width),
-            y =
-              layer * 4 +
-              sin(q * 0.06 + t * 3) * 3 +
-              sin(q * 0.107 - t * 4 + layer) * 2;
-          if (!dx) ctx.moveTo(q, y);
-          else ctx.lineTo(q, y);
-        }
-        ctx.lineTo(width, H);
-        ctx.lineTo(0, H);
-        ctx.closePath();
-        paint(
-          layer === 0
-            ? lava
-              ? "#ffef7e"
-              : "#d6fff5"
-            : layer === 1
-              ? lava
-                ? "#ffae22"
-                : "#63e6d7"
-              : grad(
-                  6,
-                  lava ? "#ff6727" : "#28b9c9",
-                  135,
-                  lava ? "#711637" : "#103456",
-                ),
-          null,
-        );
-      }
+      const lava = lev === 4,
+        width = b - a;
+      world.water(a - cam, width, G + 9, H, t, lava);
       for (let j = 0; j < 20; j++) {
-        const dx = width * (0.12 + 0.76 * rnd(j)) + sin(j + t) * 6,
+        const x = a + width * (0.12 + 0.76 * rnd(j)) + sin(j + t) * 6 - cam,
           v = (rnd(j + 15) + t * 0.17) % 1;
-        oval(dx, 22 + j * 4, 2 + 9 * cos(t + j) ** 2, 1.3, "#fff9c66e");
+        world
+          .image(
+            "light",
+            0,
+            x,
+            G + 40 + j * 4,
+            6 + 24 * cos(t + j) ** 2,
+            5,
+            0xfff9c6,
+            0.55,
+          )
+          .setDepth(2.6);
         if (j % 2 === 0)
-          oval(
-            dx,
-            62 - v * 60,
-            2 + v,
-            2 + v,
-            null,
-            lava ? "#ffda7c99" : "#cbfff788",
-            1.4,
-          );
+          world
+            .image(
+              "light",
+              0,
+              x,
+              G + 80 - v * 60,
+              9 + 4 * v,
+              9 + 4 * v,
+              lava ? 0xffda7c : 0xcbfff7,
+              0.7,
+            )
+            .setDepth(2.6);
       }
-      end();
-      if (p.x > a && p.x < b) {
-        ctx.save();
-        ctx.globalAlpha = 0.25;
-        ctx.translate(p.x, G + 25);
-        ctx.scale(1, -0.54);
-        hero(0, -p.y, 80, mood(), p.face);
-        ctx.restore();
-      }
+      if (p.x > a && p.x < b)
+        // Reflet : la même image, renversée et pâlie.
+        world
+          .image(
+            "hero",
+            mood(),
+            p.x - cam + 3 * p.face,
+            G + 25 + 0.54 * (p.y + 40),
+            107,
+            58,
+            0xffffff,
+            0.25,
+            PI,
+            p.face > 0,
+          )
+          .setDepth(2.6);
     }
     from = b;
   }
+  for (const [a, b] of spikes)
+    if (b > cam - 20 && a < cam + W + 20) {
+      // Ronces : une lueur rouge et des pointes, toujours les mêmes d'un monde à l'autre.
+      const width = b - a + 18;
+      world.light((a + b) / 2 - cam, G - 16, width * 0.62, 0xff3020, 0.5);
+      world.image(
+        "objets",
+        "ronces",
+        (a + b) / 2 - cam,
+        G - 21,
+        width,
+        54,
+        0xffffff,
+        1,
+        0.012 * sin(t * 2 + a),
+      );
+    }
   if (cam < 245) market(base);
   for (const a of plats) {
     if (a.hide || a.x < cam - 250 || a.x > cam + W) continue;
@@ -4307,26 +4475,19 @@ function drawWorld(dt: number) {
         "craft",
         "2",
         x + a.w / 2 - cam,
-        y + lift - 1,
+        y - 1,
         a.w * 1.06,
         78,
         a.amp ? 0xffcc79 : 0xffffff,
       );
       if (sky) {
         for (let side of [12, a.w - 12]) {
-          world.light(x + side - cam, y + lift - 24, 20, 0x41ffe9, 0.82);
-          oval(x + side, y - 23, 4, 4, "#83fff4");
+          world.light(x + side - cam, y - 24, 20, 0x41ffe9, 0.82);
+          put("dot", x + side, y - 23, 0.4).setTint(0x83fff4);
         }
         if (a.type === "gate") {
-          world.light(x + 56 - cam, y + lift - 30, 44, 0x38ffda, 0.66);
-          begin(x + 56 + sin(t * 4) * 4, y - 27);
-          for (const j of [-7, 7]) {
-            begin(j, 0);
-            path("M-6 -10 L5 0 L-6 10", null, ink, 10);
-            path("M-6 -10 L5 0 L-6 10", null, "#aaffee", 5);
-            end();
-          }
-          end();
+          world.light(x + 56 - cam, y - 30, 44, 0x38ffda, 0.66);
+          put("arrows", x + 56 + sin(t * 4) * 4, y - 27);
         }
       }
     } else if (a.type !== "crack" && a.type !== "ice")
@@ -4334,12 +4495,12 @@ function drawWorld(dt: number) {
         world.props(lev),
         "rock",
         x + a.w / 2 - cam,
-        y + lift + 24,
+        y + 24,
         a.w * 1.07,
         65,
       );
 
-    if (a.amp) txt("‹   ›", x + a.w / 2, y + 18, 24, cream, brown, 3);
+    if (a.amp) put("swing", x + a.w / 2, y + 18);
     const deck = (frame: string, w: number, h: number, top: number) => {
       // La planche tremble et rougit avant de céder.
       const shake = a.crack ? sin(t * 60) * 1.6 : 0;
@@ -4347,7 +4508,7 @@ function drawWorld(dt: number) {
         "objets",
         frame,
         x + a.w / 2 - cam + shake,
-        y + lift + h * (0.5 - top) + abs(shake) * 0.6,
+        y + h * (0.5 - top) + abs(shake) * 0.6,
         w,
         h,
         a.crack ? (sin(t * 22) > 0 ? 0xff9a86 : 0xffc2b2) : 0xffffff,
@@ -4365,7 +4526,7 @@ function drawWorld(dt: number) {
         if (chest()) world.image("guests", 3, x - 43 - cam, base - 17, 44, 44);
       }
   if (!rush()) {
-    if (count()) rect(stageEnd - 28, G - 98, 23, 98, 6, brown, gold, 4);
+    if (count()) put("wall", stageEnd - 16.5, G - 49);
     else {
       if (boss.mode === "warn" && lev >= 2 && boss.move === "charge")
         for (let i = -1; i <= 1; i++) {
@@ -4394,62 +4555,66 @@ function drawWorld(dt: number) {
     if (a.got || !visible(a) || a.a?.hide || x < cam - 45 || x > cam + W + 45)
       continue;
     if (a.k === 6) {
-      coin(x, y - 22 + 5 * sin(4 * t), 17);
+      put("coin", x, y - 22 + 5 * sin(4 * t));
       continue;
     }
     const fake = a.special === "fake" && !a.revealed;
     const chosen = a.k < 4 && remaining(a.k) > 0;
-    if (chosen || o === a) {
-      world.light(x - cam, y + lift - 21, 57, 0xffd535, 0.8);
+    const manual = !handsFree();
+    if (chosen || (manual && o === a)) {
+      world.light(x - cam, y - 21, 57, 0xffd535, 0.8);
       for (let j = 0; j < 3; j++)
-        star(x + 28 * cos(t * 2 + j * 2), y - 23 + 25 * sin(t * 2 + j * 2), 4);
+        spark(
+          x + 28 * cos(t * 2 + j * 2),
+          y - 23 + 25 * sin(t * 2 + j * 2),
+          4,
+          gold,
+          0,
+        );
     }
-    world.image("light", 0, x - cam, y + lift + 4, 56, 11, 0x151323, 0.85);
-    if (o === a) {
+    world.image("light", 0, x - cam, y + 4, 56, 11, 0x151323, 0.85);
+    // En Normal, crânes et faux champignons blessent : même lueur rouge que les ronces.
+    if (!manual && a.k >= 4)
+      world.image(
+        "light",
+        0,
+        x - cam,
+        y - 20,
+        104 + 8 * sin(t * 4),
+        96,
+        0xff2418,
+        0.95,
+      );
+    if (o === a && (manual || (a.k >= 4 && !fake))) {
       const danger = a.k >= 4 && !fake;
-      oval(x, y - 20, 34, 32, null, danger ? "#ff5543" : "#fff7c0", 3);
-      if (danger) txt("!", x, y - 68, 24, coral, cream, 3);
+      put(danger ? "ringbad" : "ring", x, y - 20);
+      if (danger) put("bang", x, y - 68);
     }
     world.image(
       "atlas",
       13 + (fake ? 0 : a.k),
       x - cam,
-      y + lift - 24 + sin(t * 3 + x) * 2,
+      y - 24 + sin(t * 3 + x) * 2,
       64,
       64,
     );
     if (!fake && a.k >= 4) {
-      begin(x, y - 33);
-      oval(0, 0, 11, 9, cream, ink);
-      rect(-6, 4, 12, 8, 3, cream);
-      for (let f of [-1, 1]) oval(f * 4, 0, 3, 3, ink);
-      end();
+      put("skull", x, y - 33);
     }
     if (a.special === "bomb")
-      txt(
-        a.fuse ? Math.ceil(a.fuse - clock) : "!",
-        x,
-        y - 61,
-        23,
-        coral,
-        cream,
-        3,
-      );
-    if (fake) txt("?", x, y - 32, 19, brown, cream, 2);
-    if (a.special === "run") txt("‹   ›", x, y - 54, 18, gold, brown, 3);
-    if (a === dest && lev === 0 && clock < 12 && remaining(a.k) > 0) {
-      begin(x, y - 65 + sin(5 * t) * 4);
-      path("M-12 -7 H12 L0 6Z", gold, brown, 3);
-      end();
-    }
+      put(a.fuse ? (a.fuse - clock > 1 ? "n2" : "n1") : "bang", x, y - 61);
+    if (fake) put("doubt", x, y - 32);
+    if (a.special === "run") put("sway", x, y - 54);
+    if (a === dest && lev === 0 && clock < 12 && remaining(a.k) > 0)
+      put("marker", x, y - 65 + sin(5 * t) * 4);
   }
   for (let e of foes)
     if (e.x > cam - 45 && e.x < cam + W + 45) {
       drawFoe(e, base);
       if (e.off) continue;
       if (e.k === 1 && clock % 3.8 > 1.5 && clock % 3.8 < 2)
-        txt("!", e.x, G - e.y - 67, 27, coral, cream, 3);
-      if (e.stun > 0) star(e.x, G - e.y - 60, 12);
+        put("bang", e.x, G - e.y - 67);
+      if (e.stun > 0) spark(e.x, G - e.y - 60, 12);
     }
   if (eventKind === "brume") {
     let haze = ctx.createRadialGradient(
@@ -4462,7 +4627,7 @@ function drawWorld(dt: number) {
     );
     haze.addColorStop(0, "#d7e5ff00");
     haze.addColorStop(1, "#cddcfff0");
-    rect(cam, -lift, W, H, 0, haze);
+    rect(cam, 0, W, H, 0, haze);
   }
   if (eventKind === "pluie" || eventKind === "rafales") {
     let wind = eventKind === "rafales";
@@ -4490,7 +4655,7 @@ function drawWorld(dt: number) {
   const i = mood();
   if (p.sore > 0 && p.sore < 0.8 && !p.faint)
     ctx.globalAlpha = 0.72 + 0.28 * cos(t * 22);
-  if (shield) oval(p.x, G - p.y - 42, 50, 53, "#73effd30", cream, 2);
+  if (shield) put("bubble", p.x, G - p.y - 42, 1, 2);
   const h = 111 + (i < 8 ? 2 * sin(t * 4) : 0);
   // Écrasement à l'atterrissage, étirement en l'air ; les pieds restent au sol.
   const flex = calmMotion
@@ -4533,7 +4698,7 @@ function drawWorld(dt: number) {
   if (p.daze > 0 || (p.faint > 0 && p.faint < 0.95))
     for (let j = 0; j < 3; j++) {
       const q = t * 7 + (j * PI * 2) / 3;
-      star(
+      spark(
         p.x + (p.faint > 0 ? p.away * 38 : 0) + cos(q) * 29,
         G - p.y - (p.faint > 0 ? 52 : 102) + sin(q) * 8,
         7 + 2 * sin(q),
@@ -4541,7 +4706,7 @@ function drawWorld(dt: number) {
     }
   if (pose > 0 || glee > 0)
     for (let f of [-1, 1])
-      star(p.x + f * 35, G - p.y - 70 - 6 * sin(t * 16), 7, gold);
+      spark(p.x + f * 35, G - p.y - 70 - 6 * sin(t * 16), 7);
   if (!count() && boss.mode === "charge")
     for (let j = 0; j < 8; j++) {
       let q = (t * 2 + j * 0.125) % 1;
@@ -4553,25 +4718,26 @@ function drawWorld(dt: number) {
         lev === 4 ? "#ffb03a66" : "#fff3d566",
       );
     }
-  if (eventKind === "pluie" && t % 7 < 0.14)
-    rect(cam, -lift, W, H, 0, "#c6ebff33");
+  if (eventKind === "pluie" && t % 7 < 0.14) rect(cam, 0, W, H, 0, "#c6ebff33");
   if (p.on && abs(p.v) > 140)
     for (let j = 0; j < 5; j++) {
       let v = (t * 3 + j * 0.21) % 1;
-      oval(
+      put(
+        "dot",
         p.x - v * 42 * p.face,
         G - p.y - v * 16,
-        4 * (1 - v),
-        3 * (1 - v),
-        "#ffe5a999",
-      );
+        0.38 * (1 - v),
+        2,
+        0,
+        0.6,
+      ).setTint(0xffe5a9);
     }
   fx = fx.filter((a) => {
     a.x += a.v * dt;
     a.y -= a.w * dt;
     a.w += 650 * dt;
     a.life -= dt;
-    if (a.life > 0) star(a.x, G - a.y, a.life * 13, a.c);
+    if (a.life > 0) spark(a.x, G - a.y, a.life * 13, a.c);
     return a.life > 0;
   });
   pops = pops.filter((a) => {
@@ -4599,8 +4765,6 @@ function soundtrack() {
 function frame(delta: number) {
   let dt = min(0.09, delta);
   t += dt;
-  ctx.clearRect(0, 0, W + 1, H + 1);
-  ctx.lineJoin = ctx.lineCap = "round";
   if (state === "play") {
     // Bref arrêt sur image à l'impact.
     if (freeze > 0) {
@@ -4614,67 +4778,149 @@ function frame(delta: number) {
     }
   }
   soundtrack();
-  const redo = dirty;
-  if (dirty) for (const e of ui.children as any) e.stale = true;
-  else if (state === "play") {
-    let b = ui.querySelector("[data-action=pick]");
-    if (b) b.setAttribute("aria-label", pickLabel());
+  const playing = state === "play";
+  if (playing && contextual() !== offered) {
+    offered = !offered;
+    dirty = true;
+    for (const id in held) if (held[id] === "pick") delete held[id];
   }
-  if (state === "home") framed(title);
-  else if (state === "play") {
-    drawWorld(delta);
-    framed(hud);
-  } else framed(panel);
-  veil = max(0, veil - delta);
-  if (veil && !calmMotion) {
-    ctx.globalAlpha = veil / 0.28;
-    rect(0, 0, W + 1, H + 1, 0, "#0b2a30");
-    ctx.globalAlpha = 1;
+  if (playing) scene(delta);
+  else wipe();
+  // En jeu, l'interface n'est redessinée que si ce qu'elle montre a changé.
+  const now = playing && !dirty && !veil ? glance() : "";
+  if (!now || now !== seen || t > seenAt + 0.5) {
+    const redo = dirty;
+    seen = now;
+    seenAt = t;
+    if (redo) for (const e of ui.children as any) e.stale = true;
+    hudPen.clearRect(0, 0, W + 1, H + 1);
+    hudPen.lineJoin = hudPen.lineCap = "round";
+    if (state === "home") framed(title);
+    else framed(playing ? hud : panel);
+    veil = max(0, veil - delta);
+    if (veil && !calmMotion) {
+      ctx.globalAlpha = veil / 0.28;
+      rect(0, 0, W + 1, H + 1, 0, "#0b2a30");
+      ctx.globalAlpha = 1;
+    }
+    if (redo)
+      for (const e of [...ui.children] as any[]) if (e.stale) e.remove();
+    if (playing) {
+      const b = ui.querySelector("[data-action=pick]"),
+        label = pickLabel();
+      if (b && b.getAttribute("aria-label") !== label)
+        b.setAttribute("aria-label", label);
+    }
+    dirty = false;
   }
-  if (redo) for (const e of [...ui.children] as any[]) if (e.stale) e.remove();
-  dirty = false;
   watch(delta);
 }
-// Surveille la fluidité : allège le rendu s'il ralentit, l'affine si tout va bien.
-let lapse = 0,
+let offered = false,
+  seen = "",
+  seenAt = 0,
+  soiled = false,
+  spare = 0;
+function wipe() {
+  if (!soiled) return;
+  fxPen.clearRect(0, 0, W + 1, H + 1);
+  soiled = false;
+}
+// Le monde passe par la carte graphique ; la toile des effets disparaît quand elle est vide.
+function scene(delta: number) {
+  wipe();
+  inked = false;
+  ctx = fxPen;
+  ctx.lineJoin = ctx.lineCap = "round";
+  drawWorld(delta);
+  ctx = hudPen;
+  soiled = inked;
+  spare = soiled ? 0 : spare + delta;
+  const display = spare > 1 ? "none" : "block";
+  if (fxCanvas.style.display !== display) fxCanvas.style.display = display;
+}
+// Résumé de tout ce que montre l'interface en jeu.
+const aloft = () =>
+  view.G - p.y - 105 < ((portrait ? 128 : 66) * uiScale + edge.t) / view.S;
+function glance() {
+  const o = closeItem();
+  return [
+    p.hp,
+    aloft(),
+    shield,
+    boss.hp,
+    boss.mode,
+    boss.move,
+    bag,
+    focusId,
+    strikes,
+    pickLabel(),
+    !!shortcut(),
+    o ? [o.k, o.special, o.revealed] : "",
+    clientsNow.map((c) => [
+      c.paid,
+      c.a,
+      Math.ceil(c.timer),
+      round((c.timer / c.span) * 40),
+    ]),
+    ttl > 0 ? toast : "",
+    Math.ceil(cool),
+    Object.values(held),
+    eventKind && Math.ceil(eventEnd - clock),
+    clock < 3,
+    clock < 7,
+    rush() ? [Math.ceil(150 - clock), score + runCoins] : "",
+  ].join("|");
+}
+// Surveille la fluidité : allège le rendu dès qu'il ralentit. Il ne s'affine qu'entre deux parties.
+let lapse = -1.5,
   laps = 0,
+  late = 0,
   smooth = 0,
-  ceiling = 3,
+  fps = 0,
   trial = null,
   locked = false;
 function watch(delta: number) {
   if (state !== "play" || delta > 0.5) {
-    lapse = laps = 0;
+    // Le départ d'une partie charge des images : on ne juge pas la première seconde et demie.
+    lapse = -1.5;
+    laps = late = 0;
+    if (smooth >= 4 && tier < save.top && !locked) {
+      smooth = 0;
+      retune(tier + 1);
+    }
     return;
   }
-  lapse += delta;
+  const real = world.game.loop.rawDelta / 1000;
+  lapse += real;
+  if (lapse <= 0) return;
   laps++;
-  if (lapse < 3) return;
-  const fps = laps / lapse;
-  lapse = laps = 0;
+  if (real > 0.022) late++;
+  if (lapse < 2.5) return;
+  fps = laps / lapse;
+  const jerky = late / laps;
+  lapse = laps = late = 0;
   if (trial) {
     // Aucun gain : c'est l'écran ou l'économie d'énergie qui limite, pas le rendu.
-    if (fps < trial.fps * 1.12) {
+    if (fps < trial.fps * 1.1) {
       locked = true;
       retune(trial.tier);
+    } else {
+      save.top = tier;
+      persist();
     }
     trial = null;
     return;
   }
-  if (fps < 48) {
+  if (fps < 55 || jerky > 0.1) {
     smooth = 0;
     if (tier > 0 && !locked) {
       trial = { fps, tier };
-      ceiling = tier - 1;
       retune(tier - 1);
     }
-  } else if (fps > 56 && ++smooth >= 3 && tier < ceiling && !locked) {
-    smooth = 0;
-    retune(tier + 1);
-  }
+  } else if (fps > 58 && jerky < 0.02) smooth++;
 }
 function retune(next: number) {
-  tier = save.tier = next;
+  tier = save.sharp = next;
   persist();
   refit();
 }
@@ -4686,9 +4932,21 @@ function refit() {
     round(innerHeight * density(1)),
   );
 }
+// Écrans 120 Hz : une image sur deux. Un rythme régulier paraît plus fluide que des à-coups.
+function steady() {
+  const clockwork = (Phaser.Core as any).TimeStep.prototype,
+    step = clockwork.step;
+  clockwork.step = function (now: number) {
+    const gap = now - this.lastTime;
+    if (gap >= 0 && gap < 10.5) return;
+    step.call(this, now);
+  };
+}
 function boot() {
+  steady();
   const scene = new Stage((stage) => {
     world = stage;
+    bake();
     document.querySelector("#loading")?.remove();
     change("home");
     refit();
@@ -4705,7 +4963,13 @@ function boot() {
     scene,
     backgroundColor: "#142738",
     input: { touch: false, mouse: false, keyboard: false },
-    render: { antialias: true, powerPreference: "high-performance" },
+    render: {
+      antialias: true,
+      // Les images ont déjà des bords doux : lisser aussi la géométrie coûterait pour rien.
+      antialiasGL: false,
+      mipmapFilter: "LINEAR_MIPMAP_NEAREST",
+      powerPreference: "high-performance",
+    },
     banner: false,
   });
 }

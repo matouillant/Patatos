@@ -1,12 +1,12 @@
-# Patatos • Mission Champignons V5.6
+# Patatos • Mission Champignons V5.7
 
-[Ouvrir le jeu](https://matouillant.github.io/Patatos/?v=5.6)
+[Ouvrir le jeu](https://matouillant.github.io/Patatos/?v=5.7)
  
 [Découvrir les commandes, les bonus et les boss](V5.md)
 
 Toutes les recettes sont visibles ensemble. Les chiffres indiquent les quantités manquantes et une coche verte confirme que la quantité est dans le panier. Touche un portrait pour lui donner la priorité si plusieurs clients veulent la même variété. Chaque champignon est compté une seule fois. La pause permet de comparer les récompenses.
 
-Le panier contient 8 champignons (7 en Expert) avant bonus. Suis les halos dorés et touche **Cueillir**. Évite les crânes. Reviens à la boutique à pied ou par un portail violet : toutes les commandes prêtes partent d’un coup et les ingrédients des commandes partielles sont déposés, en commençant par le client prioritaire. En Expert et en Rush, il faut toucher **Livrer**. Touche le panier pour trier les surplus.
+Le panier contient 8 champignons (7 en Expert) avant bonus. En Facile et en Normal, marche simplement sur les champignons au halo doré : Patatos ne prend que ce que les commandes demandent. En Expert et en Rush, touche **Cueillir**. En Normal, saute par-dessus les crânes : les toucher coûte un cœur. Les ronces à pointes rouges blessent partout. Reviens à la boutique à pied ou par un portail violet : toutes les commandes prêtes partent d’un coup et les ingrédients des commandes partielles sont déposés, en commençant par le client prioritaire. En Expert et en Rush, il faut toucher **Livrer**. Touche le panier pour trier les surplus.
 
 En mode Expert, un seul retard suffit à perdre. Rush dure 150 secondes. Au clavier, utilise les flèches, E pour cueillir et livrer, F pour frapper, 1 à 3 pour choisir un client et Échap pour la pause.
 
@@ -20,7 +20,8 @@ Trois difficultés se choisissent sur l’écran des commandes, dans les cinq mo
 | Cœurs | 5 | 3 | 3 |
 | Essais | illimités | 3 défaites | 1 défaite |
 | Panier | 12 | 8 | 7 |
-| Cueillette | automatique | au bouton | au bouton |
+| Cueillette | en marchant | en marchant, seulement les champignons demandés | au bouton |
+| Crânes | aucun | blessent au contact | blessent si on les cueille |
 | Livraison à la boutique | automatique | automatique | au bouton |
 | Poids des champignons | non | dès le monde 2 | oui |
 | Météo | non | dès le monde 3 | oui |
@@ -45,7 +46,7 @@ Avec Node 22.12+ ou Node 24, depuis `sources/` :
 Dans `sources/` :
 
 - src/stage.ts pilote la scène Phaser, les textures, le recyclage des sprites et les effets.
-- src/main.ts orchestre la simulation, les entrées, la caméra et l'interface Canvas 2D.
+- src/main.ts orchestre la simulation, les entrées, la caméra et l'interface Canvas 2D, redessinée seulement quand elle change.
 - src/sound.ts synthétise les huit musiques et les bruitages, sans fichier audio.
 - src/rig.ts contient les squelettes et les poses des cinq gardiens.
 - src/campaign.ts définit les parcours, les contrats et les ennemis de chaque monde.
@@ -56,4 +57,4 @@ Dans `sources/` :
 - cache.mjs génère le service worker à partir des fichiers compilés.
 - public contient les illustrations, les atlas, les polices et les licences.
 
-Le rendu utilise WebGL quand disponible et Canvas en secours. La netteté s’adapte à l’appareil : elle baisse d’un cran si le jeu passe sous 48 images par seconde et remonte quand il y a de la marge. La progression locale utilise la clé patatos3. Le jeu fonctionne hors connexion après une première installation complète du cache sur HTTPS. Les simulations de livraison placent directement Patatos sur les objets pour tester les règles indépendamment des déplacements.
+Le rendu utilise WebGL quand disponible et Canvas en secours. La netteté s’adapte à l’appareil : elle baisse d’un cran si le jeu passe sous 55 images par seconde et ne remonte qu’entre deux parties. Sur un écran 120 Hz, le jeu vise 60 images régulières. La pause affiche la mesure. La progression locale utilise la clé patatos3. Le jeu fonctionne hors connexion après une première installation complète du cache sur HTTPS. Les simulations de livraison placent directement Patatos sur les objets pour tester les règles indépendamment des déplacements.

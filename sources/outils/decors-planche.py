@@ -62,7 +62,7 @@ for k, (r, l, t, o) in worlds.items():
         p[y : y + a.shape[0], x : x + a.shape[1]] = a[: 1024 - y, : 1024 - x]
     Image.fromarray((p * 255).round().astype("uint8")).save(f"public/props{k}.webp", quality=80, method=4)
 # Plateformes et projectiles : mêmes positions que dans stage.ts
-s = Image.new("RGBA", (640, 480))
-for n, x, y in [("planche", 0, 0), ("glace", 0, 130), ("rocher", 0, 304), ("boule", 160, 304), ("dard", 320, 304), ("glacon", 490, 0)]:
+s = Image.new("RGBA", (1024, 512))
+for n, x, y in [("planche", 0, 0), ("glace", 0, 130), ("rocher", 0, 304), ("boule", 160, 304), ("dard", 320, 304), ("glacon", 490, 0), ("ronces", 600, 0)]:
     s.paste(Image.open(f"{d}/{n}.png"), (x, y))
 s.save("public/objets.webp", quality=88, method=6)

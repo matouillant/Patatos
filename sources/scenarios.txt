@@ -31,7 +31,7 @@ for(let l=0;l<5;l++)for(let r=0;r<40;r++){
  let drops=0
  for(let o of items){
  if(o.k>=4||remaining(o.k)<=0||o.special==='ghost')continue
- p.x=ix(o);p.y=iy(o);collect();assert(o.got)
+ p.x=ix(o);p.y=iy(o);if(handsFree())assist();else collect();assert(o.got)
  if(sum(bag)===cap()||sum(bag)===count()){
  resetAt(doors[0]);collect();assert(nearShop())
  for(let j=0;j<6&&sum(bag)>0;j++){
@@ -93,16 +93,26 @@ for(let l=0;l<5;l++){order(l);start();loaded=need.slice();resetAt(stageEnd+84);t
  tick(90);assert.equal(state,'win')}
 console.log('Coups et boss animés sans téléportation')
 
-// Normal : une règle de plus par monde, livraison automatique, cueillette au bouton
+// Normal : une règle de plus par monde, cueillette et livraison en marchant
 setDifficulty(1);save.easy=false
 for(let l=0;l<5;l++){order(l);start();bag=[0,1,0,1];foes=[]
  assert.equal(burden(),l>=1?5:0);assert.equal(weathered(),l>=2);assert.equal(invites(),l>=3);assert(!chest())
  if(l===3)for(let i=0;i<30;i++){resetService();assert.notEqual(guestId,4)}
- start();foes=[];const o=items.find(o=>o.k<4&&remaining(o.k)>0&&!o.special);p.x=ix(o);p.y=iy(o);p.on=true;tick(2);assert(!o.got,'cueillette involontaire');p.x=ix(o);p.y=iy(o);collect();assert(o.got)
+ start();foes=[];const o=items.find(o=>o.k<4&&remaining(o.k)>0&&!o.special);p.x=ix(o);p.y=iy(o);p.on=true;tick(2);assert(o.got,'cueillette en marchant')
  const left=count();resetAt(125);tick(2);assert.equal(count(),left-1);assert(['play','perk'].includes(state))
  start();foes=[];bag=[0,1,0,1];cacheBag=zeros();fresh=zeros();proposed=true;nextEvent=1e9;p.x=400;action('stash1');assert.equal(cacheBag[1],0);clock=60;clientsNow.forEach(c=>c.timer=99);tick(5);assert.equal(sum(bag),2)}
-setDifficulty(2);order(0);start();assert(heavy()&&weathered()&&invites()&&chest()&&!autoDeliver())
-setDifficulty(1);order(1,'rush');start();assert(heavy()&&chest()&&!invites()&&!autoDeliver())
+// Cueillette ciblée : jamais de surplus. Crânes : ils blessent en Normal, un petit saut suffit à les passer
+for(let l=0;l<5;l++){order(l);start();foes=[];proposed=true;nextEvent=1e9;clientsNow.forEach(c=>c.timer=999)
+ const full=items.find(o=>o.k<4&&!o.special&&!o.a);bag=need.map((n,i)=>i===full.k?n:0);p.x=ix(full);p.y=0;p.on=true;tick(3);assert(!full.got,'surplus cueilli '+l);assert(p.hp===3);collect();assert(!full.got)
+ for(const o of items.filter(o=>o.k===4||o.k===5)){if(o.special==='bomb')continue
+  assert(!o.a);for(const [a,b] of [...holes,...spikes])assert(o.x<a-45||o.x>b+75,'crâne mal placé '+l+' '+o.x)
+  resetAt(o.x-60);inv=0;p.hp=3;held={};for(let i=0;i<80&&p.x<o.x+60;i++){if(p.on&&p.x>o.x-52&&p.x<o.x)p.w=480,p.on=false;p.v=230;tick(1)}assert(p.x>=o.x+40&&p.hp===3&&!o.got,'crâne impossible à sauter '+l+' '+o.x)
+  p.hp=3;resetAt(o.x);inv=0;tick(1);assert(o.got&&p.hp===2,'crâne inoffensif '+l);p.daze=0}}
+order(0);start();assert(!contextual());p.x=doors[0];tick(1);assert(contextual());assert.equal(pickLabel(),'Retour')
+setDifficulty(2);order(0);start();assert(contextual());foes=[];{const o=items.find(o=>o.k<4&&remaining(o.k)>0);p.x=ix(o);p.y=iy(o);p.on=true;tick(2);assert(!o.got,'cueillette involontaire');const s=items.find(o=>o.k===4);resetAt(ix(s));inv=0;tick(3);assert(p.hp===3&&!s.got)}
+console.log('Cueillette ciblée et crânes validés')
+order(0);start();assert(heavy()&&weathered()&&invites()&&chest()&&!handsFree())
+setDifficulty(1);order(1,'rush');start();assert(heavy()&&chest()&&!invites()&&!handsFree())
 // Ennemis : chaque monde a les siens
 {const seen=[];for(let l=0;l<5;l++){order(l);start();const k=new Set(foes.map(e=>e.kind));for(const x of k)assert(!seen.includes(x));assert(k.size>=2);seen.push(...k)}assert(seen.length>=13)}
 // Chaque attaque spéciale se lance, touche un joueur immobile et se termine
@@ -111,6 +121,12 @@ for(let l=0;l<5;l++)for(const rage of[false,true]){order(l);start();loaded=need.
  let ended=false;for(let i=0;i<900&&!ended;i++){tick(1);ended=boss.mode==='stun'}
  assert(ended);assert(p.hp<99,'attaque inoffensive '+l);assert.equal(state,'play')}
 console.log('Règles par monde, ennemis et attaques spéciales validés')
+// Caméra fixe : chaque pont se rejoint d'un saut et Patatos reste visible une fois dessus
+for(let l=0;l<5;l++){order(l);start();const tops=plats.map(a=>a.y+(a.amp&&a.type==='lift'?a.amp:0));assert(max(...tops)<=200,'pont trop haut '+l)
+ const seen=new Set(plats.filter(a=>a.y<=145));for(let grew=true;grew;){grew=false;for(const a of plats)if(!seen.has(a)&&[...seen].some(b=>a.y-b.y<145&&b.x<a.x+a.w+170&&b.x+b.w>a.x-170)){seen.add(a);grew=true}}
+ assert.equal(seen.size,plats.length,'pont inaccessible '+l)
+ for(const [a,b] of spikes)assert(b-a<=100)}
+console.log('Ponts accessibles et visibles sans bouger la caméra')
 // Saut dosé : bref = petit saut, normal = saut entier, jamais raccourci en Facile
 {const height=(ms)=>{order(0);start();foes=[];plats=[];holes=[];spikes=[];items=[];proposed=true;nextEvent=1e9;resetAt(900);tick(2)
  action('jump');const n=floor(ms/10);if(n)tick(n);release(ms);let top=0;for(let i=0;i<115;i++){tick(1);top=max(top,p.y)}assert(p.on);return top}
