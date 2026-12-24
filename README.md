@@ -1,6 +1,6 @@
-# Patatos • Mission Champignons V5.5
+# Patatos • Mission Champignons V5.6
 
-[Ouvrir le jeu](https://matouillant.github.io/Patatos/?v=5.5)
+[Ouvrir le jeu](https://matouillant.github.io/Patatos/?v=5.6)
  
 [Découvrir les commandes, les bonus et les boss](V5.md)
 
@@ -9,6 +9,8 @@ Toutes les recettes sont visibles ensemble. Les chiffres indiquent les quantité
 Le panier contient 8 champignons (7 en Expert) avant bonus. Suis les halos dorés et touche **Cueillir**. Évite les crânes. Reviens à la boutique à pied ou par un portail violet : toutes les commandes prêtes partent d’un coup et les ingrédients des commandes partielles sont déposés, en commençant par le client prioritaire. En Expert et en Rush, il faut toucher **Livrer**. Touche le panier pour trier les surplus.
 
 En mode Expert, un seul retard suffit à perdre. Rush dure 150 secondes. Au clavier, utilise les flèches, E pour cueillir et livrer, F pour frapper, 1 à 3 pour choisir un client et Échap pour la pause.
+
+Sur téléphone, le bouton en haut à droite de l’accueil passe en **plein écran**. Sur iPhone, Safari ne le permet pas aux jeux : le bouton explique comment ajouter Patatos à l’écran d’accueil, d’où il s’ouvre sans barre de navigateur. La progression y est alors séparée de celle de Safari. Le pouce peut glisser d’une flèche à l’autre, et un appui très bref sur **Sauter** donne un petit saut (sauf en Facile).
 
 Trois difficultés se choisissent sur l’écran des commandes, dans les cinq mondes :
 
@@ -36,7 +38,7 @@ La racine du dépôt contient la version compilée que GitHub Pages publie. Les 
 Avec Node 22.12+ ou Node 24, depuis `sources/` :
 
 - `npm ci` puis `npm run dev` pour travailler ;
-- `npm test` pour les simulations de service (dont 60 en Facile), les règles par monde et les combats ;
+- `npm test` pour les simulations de service (dont 60 en Facile), les règles par monde, les combats et le saut dosé ;
 - `npm run build` puis `node outils/parcours.cjs` pour un parcours réel au doigt dans Chromium (nécessite Playwright) ;
 - `npm run publier` pour compiler et remplacer les fichiers publiés à la racine, à valider ensuite avec git.
 
@@ -48,7 +50,10 @@ Dans `sources/` :
 - src/rig.ts contient les squelettes et les poses des cinq gardiens.
 - src/campaign.ts définit les parcours, les contrats et les ennemis de chaque monde.
 - outils/creatures.mjs modélise les ennemis ; creatures-rendu.cjs et creatures-planche.py en tirent public/foes.webp.
+- outils/patatos.mjs modélise Patatos et ses expressions ; patatos-rendu.cjs et patatos-planche.py en tirent public/hero.webp et public/portrait.webp.
+- outils/decors.mjs modélise les objets des mondes ; decors-rendu.cjs et decors-planche.py en tirent public/objets.webp et public/props1.webp à props4.webp.
+- outils/sdf.cjs est le moteur de rendu 3D commun à ces deux outils.
 - cache.mjs génère le service worker à partir des fichiers compilés.
 - public contient les illustrations, les atlas, les polices et les licences.
 
-Le rendu utilise WebGL quand disponible et Canvas en secours. La progression locale utilise la clé patatos3. Le jeu fonctionne hors connexion après une première installation complète du cache sur HTTPS. Les simulations de livraison placent directement Patatos sur les objets pour tester les règles indépendamment des déplacements.
+Le rendu utilise WebGL quand disponible et Canvas en secours. La netteté s’adapte à l’appareil : elle baisse d’un cran si le jeu passe sous 48 images par seconde et remonte quand il y a de la marge. La progression locale utilise la clé patatos3. Le jeu fonctionne hors connexion après une première installation complète du cache sur HTTPS. Les simulations de livraison placent directement Patatos sur les objets pour tester les règles indépendamment des déplacements.

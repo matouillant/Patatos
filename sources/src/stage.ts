@@ -6,14 +6,22 @@ const COLS = 22,
 const skies = ["valley", "land0", "land1", "land2", "land3"];
 // Brume de profondeur : sépare le décor peint du premier plan jouable.
 const mists = [0xe9ffd9, 0xd5fbff, 0x3a2463, 0xe6f1ff, 0x5a1c3c];
-const hues = [0xffffff, 0x92ffff, 0xc994ff, 0xbceaff, 0xff8457];
+// Fond des sous-sols, sous la terre éclairée.
+const depths = [0x142738, 0x123446, 0x140d2e, 0x16294a, 0x1f0a16];
+const shades = [0x416573, 0x46707e, 0x3d3a78, 0x5a7ba8, 0x5a2f3a];
+// Objet propre au monde, en alternance avec les buissons : [largeur, hauteur, décalage].
+const landmarks = [
+  null,
+  [122, 90, 30],
+  [124, 97, 37],
+  [112, 134, 56],
+  [128, 90, 33],
+];
 export class Stage extends Phaser.Scene {
   private pool: Phaser.GameObjects.Image[] = [];
   private used = 0;
   private factor = 1;
-  private low = false;
-  private elapsed = 0;
-  private frames = 0;
+  low = false;
   private body?: Phaser.GameObjects.Rope;
   private bodyUsed = false;
   constructor(
@@ -39,6 +47,12 @@ export class Stage extends Phaser.Scene {
       frameWidth: 160,
       frameHeight: 160,
     });
+    this.load.spritesheet("hero", "hero.webp", {
+      frameWidth: 256,
+      frameHeight: 256,
+    });
+    this.load.image("portrait", "portrait.webp");
+    this.load.image("objets", "objets.webp");
     this.load.image("shop", "shop.webp");
     this.load.image("craft", "craft.webp");
     this.load.spritesheet("goods", "goods.webp", {
@@ -62,11 +76,14 @@ export class Stage extends Phaser.Scene {
     const b = this.textures.get("bosses");
     for (let i = 0; i < 4; i++)
       b.add("b" + i, 0, (i % 2) * 384, i < 2 ? 0 : 352, 384, i < 2 ? 352 : 394);
-    const a = this.textures.get("props");
-    a.add("shop", 0, 0, 0, 500, 502);
-    a.add("leaf", 0, 520, 81, 501, 390);
-    a.add("rock", 0, 0, 661, 511, 220);
-    a.add("tree", 0, 521, 511, 502, 510);
+    this.cut("props");
+    const o = this.textures.get("objets");
+    o.add("planche", 0, 0, 0, 480, 130);
+    o.add("glace", 0, 0, 130, 480, 170);
+    o.add("rocher", 0, 0, 304, 160, 160);
+    o.add("boule", 0, 160, 304, 160, 160);
+    o.add("dard", 0, 320, 304, 160, 80);
+    o.add("glacon", 0, 490, 0, 90, 170);
     const glow = this.textures.createCanvas("light", 128, 128);
     const c = glow.context,
       g = c.createRadialGradient(64, 64, 0, 64, 64, 64);
@@ -106,19 +123,30 @@ export class Stage extends Phaser.Scene {
     rays.refresh();
     this.ready(this);
     for (const key of skies.slice(1)) this.load.image(key, key + ".webp");
+    for (let k = 1; k < 5; k++) {
+      const key = "props" + k;
+      this.load.once("filecomplete-image-" + key, () => this.cut(key, k));
+      this.load.image(key, key + ".webp");
+    }
     this.load.start();
+  }
+  private cut(key: string, k = 0) {
+    const a = this.textures.get(key);
+    a.add("leaf", 0, 520, 81, 501, 390);
+    a.add("rock", 0, 0, 661, 511, 220);
+    a.add("tree", 0, 521, 511, 502, 510);
+    const size = [null, [501, 390], [384, 300], [320, 384], [384, 270]][k];
+    if (size) a.add("thing", 0, 0, 0, size[0], size[1]);
+  }
+  // Planche de décors du monde ; celle de la clairière sert en attendant le chargement.
+  props(k: number) {
+    return k && this.textures.exists("props" + k) ? "props" + k : "props";
   }
   impact() {
     if (!matchMedia("(prefers-reduced-motion: reduce)").matches)
       this.cameras.main.shake(150, 0.005);
   }
   update(_now: number, delta: number) {
-    this.elapsed += delta;
-    this.frames++;
-    if (this.elapsed > 3500) {
-      this.low = (this.frames * 1000) / this.elapsed < (this.low ? 54 : 36);
-      this.frames = this.elapsed = 0;
-    }
     this.used = 0;
     this.bodyUsed = false;
     this.tick(delta / 1000);
@@ -275,14 +303,14 @@ export class Stage extends Phaser.Scene {
     for (let j = 0; j < 2; j++) {
       const x = j * W + (j ? 1 : -1) * 36 * Math.sin(cam * 0.003);
       this.image(
-        "props",
+        this.props(k),
         "tree",
         x,
         48,
         345,
         312,
-        hues[k],
-        0.91,
+        0xffffff,
+        0.95,
         0.018 * Math.sin(t + j),
         j % 2 === 0,
       );
@@ -331,8 +359,10 @@ export class Stage extends Phaser.Scene {
       (H + G) / 2 + 12,
       b - a,
       H - G + 20,
-      0x142738,
+      depths[k],
     );
+    const props = this.props(k),
+      thing = props === "props" ? null : landmarks[k];
     const n = Math.ceil((right - left) / 200),
       size = (right - left) / n;
     for (let j = Math.max(0, Math.floor((cam - left) / size) - 1); j < n; j++) {
@@ -340,37 +370,39 @@ export class Stage extends Phaser.Scene {
       if (x > b + size) break;
       const bend = Math.max(0, 1 - Math.abs(x + 58 + cam - player) / 100);
       this.image(
-        "props",
-        "leaf",
+        props,
+        thing && j % 2 ? "thing" : "leaf",
         x + 58,
-        G - 30,
-        122,
-        90,
-        hues[k],
+        G - (thing && j % 2 ? thing[2] : 30),
+        thing && j % 2 ? thing[0] : 122,
+        thing && j % 2 ? thing[1] : 90,
+        0xffffff,
         1,
-        0.06 * Math.sin(t + j) + bend * 0.38,
-        j % 2 === 0,
+        // Pierres et sapins ne plient pas comme l'herbe.
+        (0.06 * Math.sin(t + j) + bend * 0.38) *
+          (thing && j % 2 && k > 1 ? 0.08 : 1),
+        j % 4 < 2,
       );
       this.image(
-        "props",
+        props,
         "rock",
         x,
         G + 48,
         size * 1.12,
         125,
-        hues[k],
+        0xffffff,
         1,
         0,
         j % 2 === 0,
       );
       this.image(
-        "props",
+        props,
         "leaf",
         x - 24 - ((cam * 0.16) % size),
         G + 141,
         272,
         168,
-        0x416573,
+        shades[k],
         0.83,
         0.03 * Math.cos(t + j),
         !!(j % 2),
@@ -378,13 +410,13 @@ export class Stage extends Phaser.Scene {
       // En portrait, le sous-bois continue jusqu'au bas de l'écran.
       for (let d = 1; G + 141 + d * 105 < H + 60; d++)
         this.image(
-          "props",
+          props,
           "leaf",
           x + (d % 2 ? 62 : -30) - ((cam * (0.16 + d * 0.05)) % size),
           G + 141 + d * 105,
           290 + d * 14,
           180,
-          d % 2 ? 0x2f5363 : 0x263f52,
+          k ? depths[k] * 1 + 0x101010 : d % 2 ? 0x2f5363 : 0x263f52,
           0.9,
           0.03 * Math.sin(t + j + d),
           !((j + d) % 2),

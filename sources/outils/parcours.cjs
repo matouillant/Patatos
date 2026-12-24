@@ -64,6 +64,12 @@ const server = http.createServer((q, r) => {
       await p.goto(url);
       await p.waitForSelector("[data-action=go]");
       await snap("accueil");
+      // Plein écran, puis retour
+      await tap("full");
+      await p.waitForFunction(() => document.fullscreenElement);
+      await snap("plein");
+      await tap("full");
+      await p.waitForFunction(() => !document.fullscreenElement);
       await tap("store");
       await snap("atelier");
       await tap("home");
@@ -111,6 +117,15 @@ const server = http.createServer((q, r) => {
       await touch(r, j);
       await p.waitForTimeout(130);
       await snap("saut");
+      await touch();
+      // Le pouce glisse de la flèche droite à la gauche sans se lever
+      const l = await spot("left", 1);
+      await touch(r);
+      await cdp.send("Input.dispatchTouchEvent", {
+        type: "touchMove",
+        touchPoints: [l],
+      });
+      await snap("glisse");
       await touch();
       await p.waitForSelector("[data-action=accept]", { timeout: 28000 });
       await snap("invite");
