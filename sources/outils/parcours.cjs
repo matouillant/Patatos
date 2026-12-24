@@ -86,6 +86,9 @@ const server = http.createServer((q, r) => {
       await tap("diff1");
       await snap("normal");
       await tap("start");
+      // Facile et Normal cueillent en marchant : pas de bouton permanent
+      if (await p.locator("[data-action=pick]").count())
+        throw Error("bouton Cueillir en Normal");
       await tap("trim");
       await snap("panier");
       await tap("resume");
@@ -100,6 +103,7 @@ const server = http.createServer((q, r) => {
       await tap("pause");
       await tap("resume");
       await tap("focus0");
+      await p.waitForSelector("[data-action=pick]");
       const cdp = await c.newCDPSession(p),
         spot = async (a, id) => {
           const r = await p.locator(`[data-action=${a}]`).boundingBox();

@@ -430,7 +430,7 @@ const clients = ["Lila", "Roux", "Basile", "Oscar", "Rocky", "Le Roi"],
   prices = [60, 80, 100],
   times = [90, 155, 185, 235, 310];
 const lessons = [
-  "Saute sur les escargots. Évite les crânes.",
+  "Marche sur les champignons demandés. Saute par-dessus les crânes.",
   "Les pontons orange bougent. Reviens livrer en plusieurs fois.",
   "Le bois fissuré cède. La frappe révèle les faux champignons.",
   "Sur la glace, freine tôt. Saute au-dessus des hérissons.",
@@ -683,7 +683,8 @@ const rush = () => mode === "rush",
   weathered = () => full() || (!relaxed && lev >= 2),
   invites = () => !rush() && !relaxed && (expert || lev >= 3),
   chest = () => full(),
-  autoDeliver = () => !full(),
+  // Facile et Normal : cueillette et livraison en marchant. Expert et Rush : au bouton.
+  handsFree = () => !full(),
   active = () => clientsNow[focusId];
 let bonusQueue = 0,
   receipt = "";
@@ -1062,7 +1063,9 @@ function start() {
       let ledge = plat(x + 596, 178, 132);
       item(66, 6, ledge);
     }
-    if (i % 2 || lev === 4) item(x + 463, 5, null, lev >= 2 ? "fake" : "");
+    if (i % 2 || lev === 4)
+      // En Normal un crâne blesse au contact : il laisse la place de sauter, loin des trous et des rondes.
+      item(x + (handsFree() ? 640 : 463), 5, null, lev >= 2 ? "fake" : "");
     if (i === 0 || i === 2 || i === 4 || i === 6 || (i === 7 && lev === 4))
       item(x + 579, get());
     if (i > 0 && lev >= 1) {
@@ -1323,6 +1326,7 @@ function collect() {
     sfx("portal");
     return;
   }
+  if (handsFree()) return;
   let o = closeItem();
   if (!o) {
     tell("Approche-toi pour cueillir", 1);
@@ -1373,24 +1377,32 @@ function take(o) {
   else if (!target() || sum(bag) === cap())
     tell("Retour par un portail ou à gauche");
 }
-// Facile : marcher sur un champignon utile le cueille.
-// Facile et Normal : la livraison part dès l'arrivée à la boutique.
+// Facile et Normal : marcher sur un champignon demandé le cueille, jamais un surplus.
+// La livraison part dès l'arrivée à la boutique. Toucher un crâne blesse.
 function assist() {
   if (!count()) return;
-  if (easy())
+  if (handsFree())
     for (const o of items) {
-      if (sum(bag) >= cap()) break;
-      if (
-        !o.got &&
-        o.k < 4 &&
-        !o.a?.hide &&
+      if (o.got || o.k > 5 || o.a?.hide || !visible(o)) continue;
+      const dx = abs(ix(o) - p.x),
+        dy = p.y - iy(o);
+      if (o.k > 3) {
+        // Les crânes à mèche explosent d'eux-mêmes.
+        if (o.special === "bomb" || dx > 25 || dy < -8 || dy > 34 || inv > 0)
+          continue;
+        o.got = true;
+        puff(ix(o), iy(o) + 18, "#a45cff");
+        hit(o.special === "fake" ? "Faux champignon !" : "Crâne !", ix(o));
+        if (state !== "play") return;
+      } else if (
+        sum(bag) < cap() &&
         remaining(o.k) > 0 &&
-        abs(ix(o) - p.x) < (save.up[2] ? 62 : 42) &&
-        abs(iy(o) - p.y) < 46
+        dx < (save.up[2] ? 62 : 42) &&
+        abs(dy) < 46
       )
         take(o);
     }
-  if (autoDeliver() && nearShop() && p.on && splitBasket().units) deliver();
+  if (handsFree() && nearShop() && p.on && splitBasket().units) deliver();
 }
 function power() {
   if (cool > 0) return;
@@ -3226,6 +3238,12 @@ function pickLabel() {
   }
   return portal() ? "Retour" : "Cueillir";
 }
+// Le bouton d'action : permanent en Expert et en Rush, sinon seulement quand il sert.
+function contextual() {
+  if (!count()) return false;
+  const label = pickLabel();
+  return !handsFree() || !["Cueillir", "Déposer"].includes(label);
+}
 function servicePanel() {
   let x = W / 2,
     y = H / 2,
@@ -3677,7 +3695,8 @@ function hud() {
   board();
   ctx.globalAlpha = 1;
   let label = pickLabel(),
-    activePick = label !== "Cueillir" || !!o;
+    activePick = label !== "Cueillir" || !!o,
+    context = contextual();
   let help =
     ttl > 0
       ? toast
@@ -3715,10 +3734,14 @@ function hud() {
                   : o?.special === "bomb"
                     ? "Frappe ou éloigne-toi !"
                     : o?.special === "fake" && !o.revealed
-                      ? "Doute ? Utilise Frappe"
+                      ? handsFree()
+                        ? "Piège ! Saute ou utilise Frappe"
+                        : "Doute ? Utilise Frappe"
                       : o?.k >= 4
-                        ? "Crâne • Ne cueille pas !"
-                        : o
+                        ? handsFree()
+                          ? "Crâne • Saute par-dessus !"
+                          : "Crâne • Ne cueille pas !"
+                        : o && !handsFree()
                           ? remaining(o.k) > 0
                             ? "Pour " +
                               clients[
@@ -3745,7 +3768,7 @@ function hud() {
   if (!help && rush() && !fightNow)
     help = "Score " + (score + runCoins) + "  •  Record " + save.record;
   if (clock < 3 && lev === 0 && !fightNow && ttl <= 0 && !o && !nearShop())
-    help = easy()
+    help = handsFree()
       ? "Marche sur les champignons qui brillent pour les cueillir"
       : "Un panier pour tous • Touche un client pour le servir en premier";
   if (
@@ -3760,7 +3783,8 @@ function hud() {
     help = eventText[eventKind] + " • " + Math.ceil(eventEnd - clock) + " s";
   if (help) {
     const bottom = W >= 850 || (fightNow && W >= 720),
-      available = bottom ? W - (fightNow ? 480 : 564) : W - 30;
+      roomy = fightNow || !context,
+      available = bottom ? W - (roomy ? 480 : 600) : W - 30;
     let w = min(available, help.length * 10.4 + 30),
       v = bottom ? H - 67 : portrait && H >= 795 ? H - 268 : H - 139;
     // Tablette en portrait : l'aide se place à gauche du bouton Frappe.
@@ -3769,7 +3793,7 @@ function hud() {
       w = min(w, W - 190);
       v = H - 184;
     }
-    const cx = bottom ? W / 2 - (fightNow ? 0 : 44) : aside ? 12 + w / 2 : x;
+    const cx = bottom ? W / 2 - (roomy ? 0 : 58) : aside ? 12 + w / 2 : x;
     rect(
       cx - w / 2,
       v - 16,
@@ -3833,16 +3857,25 @@ function hud() {
   }
   control("left", 63, y, 47, "Gauche", "#24524f", -1);
   control("right", 170, y, 47, "Droite", "#24524f", 1);
+  // Sans bouton Cueillir, Frappe garde toujours la même place à côté de Sauter.
+  const beside = fightNow || handsFree();
   control(
     "power",
-    W - (stacked ? 121 : fightNow ? 178 : 277),
+    W - (stacked ? 121 : beside ? 178 : 277),
     y - (stacked ? 103 : 0),
-    fightNow || stacked ? 48 : 41,
+    beside || stacked ? 48 : 41,
     "Frappe",
     cool ? "#555765" : "#7744ad",
   );
-  if (!fightNow)
-    control("pick", W - 181, y, 48, label, activePick ? gold : "#e4d8b7");
+  if (context)
+    control(
+      "pick",
+      W - (stacked || !handsFree() ? 181 : 291),
+      y,
+      48,
+      label,
+      activePick ? gold : "#e4d8b7",
+    );
   control("jump", W - 65, y - 5, 52, "Sauter", "#99e970");
   if (portrait && H > 780)
     txt(
@@ -4527,7 +4560,8 @@ function drawWorld(dt: number) {
     }
     const fake = a.special === "fake" && !a.revealed;
     const chosen = a.k < 4 && remaining(a.k) > 0;
-    if (chosen || o === a) {
+    const manual = !handsFree();
+    if (chosen || (manual && o === a)) {
       world.light(x - cam, y - 21, 57, 0xffd535, 0.8);
       for (let j = 0; j < 3; j++)
         spark(
@@ -4539,7 +4573,19 @@ function drawWorld(dt: number) {
         );
     }
     world.image("light", 0, x - cam, y + 4, 56, 11, 0x151323, 0.85);
-    if (o === a) {
+    // En Normal, crânes et faux champignons blessent : même lueur rouge que les ronces.
+    if (!manual && a.k >= 4)
+      world.image(
+        "light",
+        0,
+        x - cam,
+        y - 20,
+        104 + 8 * sin(t * 4),
+        96,
+        0xff2418,
+        0.95,
+      );
+    if (o === a && (manual || (a.k >= 4 && !fake))) {
       const danger = a.k >= 4 && !fake;
       put(danger ? "ringbad" : "ring", x, y - 20);
       if (danger) put("bang", x, y - 68);
@@ -4733,6 +4779,11 @@ function frame(delta: number) {
   }
   soundtrack();
   const playing = state === "play";
+  if (playing && contextual() !== offered) {
+    offered = !offered;
+    dirty = true;
+    for (const id in held) if (held[id] === "pick") delete held[id];
+  }
   if (playing) scene(delta);
   else wipe();
   // En jeu, l'interface n'est redessinée que si ce qu'elle montre a changé.
@@ -4764,7 +4815,8 @@ function frame(delta: number) {
   }
   watch(delta);
 }
-let seen = "",
+let offered = false,
+  seen = "",
   seenAt = 0,
   soiled = false,
   spare = 0;
