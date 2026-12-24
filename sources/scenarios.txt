@@ -1,14 +1,14 @@
 function tick(n){for(let i=0;i<n&&state==='play';i++){t+=.01;update(.01)}}
 // Joueur automatique : fuit les zones marquées, saute ce qui roule, attaque le gardien étourdi
 function bot(){
- const lo=stageEnd+45,hi=stageEnd+590,b=boss,air=abs(b.v)*.3;let aim=p.x
+ const lo=stageEnd+45,hi=limit()-45,b=boss,air=abs(b.v)*.3;let aim=p.x
  const marks=orbs.filter(o=>o.kind==='ice'||o.kind==='rock'||o.kind==='geyser').map(o=>[o.x,o.kind==='geyser'?50:52])
  if((b.mode==='warn'||b.mode==='cast')&&b.move==='pound')marks.push([b.mode==='cast'?b.to:b.mark,95])
  if(b.mode==='warn'&&b.move==='charge'&&lev>=3&&!(lev===4&&b.hp===b.max))for(const j of[-1,0,1])marks.push([b.mark+j*112,46])
  if(b.mode==='warn'&&b.move==='charge'&&lev===2&&b.time<.72)marks.push([b.mark,80])
  const bad=x=>marks.reduce((n,[m,r])=>n+max(0,r-abs(x-m)),0)
- if(b.mode==='stun'){aim=b.x}
- else{let best=1e9;for(let x=lo;x<=hi;x+=12){const near=max(0,150-abs(x-b.x))*.6,edge=max(0,90-(x-stageEnd))*.3+max(0,(x-stageEnd)-545)*.3,c=bad(x)*30+near+edge+abs(x-p.x)*.12;if(c<best){best=c;aim=x}}}
+ if(b.mode==='stun'){aim=p.on&&abs(b.x-p.x)<70?p.x:b.x}
+ else{let best=1e9;for(let x=lo;x<=hi;x+=12){const near=max(0,150-abs(x-b.x))*.6,edge=max(0,90-(x-stageEnd))*.3+max(0,x-limit()+90)*.3,c=bad(x)*30+near+edge+abs(x-p.x)*.12;if(c<best){best=c;aim=x}}}
  held={key:abs(p.x-aim)>9?(p.x<aim?'right':'left'):''}
  if(!p.on)return
  for(const o of orbs)if(o.kind==='wave'||o.kind==='snow'){const d=(p.x-o.x)*Math.sign(o.vx);if(d>-5&&d<abs(o.vx)*.24+(o.r||8))leap()}
@@ -92,6 +92,16 @@ for(let l=0;l<5;l++){order(l);start();loaded=need.slice();resetAt(stageEnd+84);t
   p.x=stageEnd+84;inv=9}
  tick(90);assert.equal(state,'win')}
 console.log('Coups et boss animés sans téléportation')
+
+// Arène : on atteint les deux bords de l'écran ; boss étourdi : corps solide, tête sensible
+for(let l=0;l<5;l++)for(const width of [500,1147]){W=width;order(l);start();loaded=need.slice();resetAt(stageEnd+300);tick(1);const wait=()=>Object.assign(boss,{mode:'stun',time:9,x:stageEnd+320,y:0,hp:3});
+ assert(limit()-stageEnd>=W);Object.assign(boss,{mode:'roar',time:99,x:stageEnd+500});boss.y=lev===1?100:0;inv=99;held={a:'left'};tick(400);assert(p.x<=stageEnd+51&&abs(cam-stageEnd)<3,'bord gauche '+l);
+ boss.x=stageEnd+100;held={a:'right'};boss.y=100;tick(700);assert(p.x>=limit()-51&&p.x<=cam+W-30,'bord droit '+l);held={}
+ for(const side of[-1,1]){wait();resetAt(boss.x+side*150);held={a:side<0?'right':'left'};tick(150);assert((p.x-boss.x)*side>75,'traverse le boss '+l);assert.equal(boss.hp,3)
+  leap();tick(32);held={};tick(85);assert.equal(boss.hp,2,'saut de près raté '+l+' '+side);held={}}
+ for(const dx of[-55,-20,30,60])for(const y of[crests[l]+5,crests[l]-10]){wait();resetAt(boss.x+dx);p.y=y;p.w=-350;p.on=false;tick(6);assert.equal(boss.hp,2,'tête manquée '+l+' '+dx)}
+ wait();boss.mode='warn';boss.time=9;p.hp=3;inv=0;resetAt(boss.x+10);inv=0;p.y=crests[l]+4;p.w=-300;p.on=false;boss.y=0;if(l!==1&&!(l===2&&boss.move==='charge')){tick(3);assert(p.w>0&&p.hp===3&&boss.hp===3,'rebond '+l)}}
+W=1147;console.log('Arène plein écran et boss étourdi solide validés')
 
 // Normal : une règle de plus par monde, cueillette et livraison en marchant
 setDifficulty(1);save.easy=false

@@ -1130,7 +1130,12 @@ function start() {
   change("play");
   sfx("go");
 }
-const limit = () => stageEnd + (!count() ? 635 : 0);
+// L'arène occupe tout l'écran : ses bords sont ceux de l'image, sans mur invisible.
+const limit = () => stageEnd + (!count() ? max(635, W) : 0),
+  // Bornes et milieu des déplacements du gardien.
+  west = () => stageEnd + 64,
+  east = () => limit() - 87,
+  middle = () => (stageEnd + limit()) / 2;
 function ix(o) {
   return (
     o.x + (o.a ? o.a.x : 0) + (o.special === "run" ? 48 * sin(clock * 3.7) : 0)
@@ -1182,7 +1187,7 @@ function resetAt(x) {
   p.on = true;
   ground = null;
   cam = clamp(x - W * 0.4, 0, max(0, limit() - W));
-  if (!count() && W < 635) cam = clamp(x - W / 2, stageEnd, limit() - W);
+  if (!count()) cam = clamp(x - W / 2, stageEnd, limit() - W);
   inv = 2;
 }
 // Recul du côté opposé au coup, sauf s'il pousserait Patatos dans un trou.
@@ -1287,7 +1292,7 @@ function follow(dt: number) {
     0,
     max(0, limit() - W),
   );
-  if (!count() && W < 635) target = clamp(p.x - W / 2, stageEnd, limit() - W);
+  if (!count()) target = clamp(p.x - W / 2, stageEnd, limit() - W);
   cam += (target - cam) * min(1, dt * 6);
 }
 function win() {
@@ -1476,7 +1481,7 @@ function finish(b) {
   b.mode = "stun";
   b.time = (b.rage ? 2.6 : 2.2) + calm() * 2;
   b.struck = 0;
-  b.x = clamp(b.x, stageEnd + 64, stageEnd + 548);
+  b.x = clamp(b.x, west(), east());
 }
 function thud(b, wave = 0) {
   world.impact();
@@ -1562,7 +1567,7 @@ function cast(b, dt: number) {
     const shift = b.fired++ ? 85 : 0;
     for (let j = -3; j <= 3; j++) {
       const x = b.mark + shift + j * 170;
-      if (x > stageEnd + 20 && x < stageEnd + 615)
+      if (x > stageEnd + 20 && x < limit() - 20)
         orbs.push({
           kind: "geyser",
           x,
@@ -1634,20 +1639,23 @@ function missiles(dt: number) {
       if (a.life <= 0) a.used = true;
     }
   }
-  orbs = orbs.filter((a) => !a.used && abs(a.x - stageEnd - 300) < 380);
+  orbs = orbs.filter(
+    (a) => !a.used && a.x > stageEnd - 80 && a.x < limit() + 80,
+  );
 }
 function fight(dt, last) {
   let b = boss;
   if (count() || wonBoss) return;
   if (b.mode === "idle") {
     if (p.x < stageEnd) return;
-    checkpoint = stageEnd + 28;
+    checkpoint = stageEnd + 60;
     prepare(b, 1.55);
     sfx("roar");
     tell(tips[lev] + " • Saute sur les étoiles", 2);
   }
   b.time -= dt;
   b.struck += dt;
+  b.x = clamp(b.x, west(), east());
   if (b.mode === "warn") {
     if (b.time > 0.72) b.mark = p.x;
     if (lev === 1) b.y += (101 + 12 * sin(clock * 4) - b.y) * min(1, dt * 5);
@@ -1695,7 +1703,7 @@ function fight(dt, last) {
     b.fallen += dt;
     b.v -= 1250 * dt;
     b.y += b.v * dt;
-    b.x = clamp(b.x + b.to * dt, stageEnd + 80, stageEnd + 550);
+    b.x = clamp(b.x + b.to * dt, west(), east());
     if (b.y < 0) {
       b.y = 0;
       if (b.v < -200) thud(b);
@@ -1725,7 +1733,7 @@ function fight(dt, last) {
       b.span = b.time = specials[lev].span;
       b.fired = 0;
       b.from = b.x;
-      b.to = clamp(b.mark, stageEnd + 70, stageEnd + 540);
+      b.to = clamp(clamp(b.mark, b.x - 480, b.x + 480), west(), east());
       return;
     }
     b.mode = "charge";
@@ -1746,8 +1754,12 @@ function fight(dt, last) {
       puff(b.x, 8, "#c08a55");
       sfx("blast");
     }
+    const side = p.x < b.x ? -1 : 1;
+    // Il fonce à travers Patatos et s'arrête un peu plus loin, ou au bord.
+    b.goal = clamp(p.x + side * 300, west(), east());
     b.v =
-      (p.x < b.x ? -1 : 1) *
+      side *
+      clamp(abs(p.x - b.x) / 520, 1, 1.5) *
       (lev ? 405 + 67 * (b.max - b.hp) : 370 + 35 * (b.max - b.hp)) *
       (easy() ? 0.72 : 1);
   } else if (b.mode === "charge") {
@@ -1759,12 +1771,12 @@ function fight(dt, last) {
       return;
     }
 
-    if (lev === 2 || b.x < stageEnd + 64 || b.x > stageEnd + 548) {
+    if (lev === 2 || (b.goal - b.x) * b.v <= 0) {
       if (b.rebound) {
-        // Gaston enragé rebondit une fois contre le bord.
+        // Gaston enragé fait demi-tour une fois.
         b.rebound = false;
-        b.x = clamp(b.x, stageEnd + 64, stageEnd + 548);
         b.v = -b.v * 0.85;
+        b.goal = clamp(p.x + Math.sign(b.v) * 300, west(), east());
         b.time = 0;
         b.struck = 0.05;
         thud(b);
@@ -1779,12 +1791,38 @@ function fight(dt, last) {
           kind: "wave",
           x: edge,
           y: 0,
-          vx: edge < stageEnd + 290 ? 242 : -242,
+          vx: p.x > edge ? 242 : -242,
+          // L'onde se forme d'abord sur place : le temps de la voir venir.
+          wait: lev === 4 ? 0 : 0.45,
         });
     }
   } else if (b.mode === "stun" && b.time <= 0) prepare(b, 1.3);
-  if (abs(b.x - p.x) < 61 && p.y < 79 + b.y && p.y + 64 > b.y) {
-    if (b.mode === "stun" && p.w < 0 && last >= 60) {
+  touch(b, dt);
+}
+// Hauteur du crâne de chaque gardien, mesurée sur son dessin.
+const crests = [88, 104, 98, 112, 108];
+// Recul du gardien après un coup, réglé pour garder la même difficulté dans l'arène large.
+const leapBack = [420, 460, 0, 420, 460];
+// Contact avec le gardien : la charge blesse, la tête fait rebondir, le corps étourdi arrête.
+function touch(b, dt: number) {
+  const gap = p.x - b.x,
+    reach = abs(gap);
+  if (b.mode === "charge") {
+    if (reach < 61 && p.y < 79 + b.y && p.y + 64 > b.y)
+      hit(bosses[lev] + " !", b.x);
+    return;
+  }
+  if (
+    !["warn", "stun", "roar", "cast"].includes(b.mode) ||
+    p.trip ||
+    p.faint > 0
+  )
+    return;
+  const stunned = b.mode === "stun",
+    top = b.y + crests[lev];
+  if (b.y < -20 || (!stunned && b.y > 30)) return;
+  if (reach < 70 && p.w < 0 && p.y <= top && p.y > b.y + crests[lev] * 0.42) {
+    if (stunned) {
       p.w = 530;
       b.hp--;
       world.impact();
@@ -1800,15 +1838,37 @@ function fight(dt, last) {
         b.mode = "die";
         b.time = 1.9;
         b.v = 520;
-        b.to = b.x < stageEnd + 320 ? 95 : -95;
+        b.to = b.x < middle() ? 95 : -95;
         inv = 3;
         return;
       }
       b.mode = "hurt";
       b.time = 1.2;
       inv = 1.45;
-      if (lev !== 2) b.to = stageEnd + (p.x < stageEnd + 320 ? 530 : 78);
-    } else if (b.mode === "charge") hit(bosses[lev] + " !", b.x);
+      if (lev !== 2)
+        b.to = clamp(
+          b.x + (b.x < middle() ? leapBack[lev] : -leapBack[lev]),
+          west(),
+          east(),
+        );
+      return;
+    }
+    // Pas encore étourdi : on rebondit sans le blesser.
+    p.w = 430;
+    p.v = (gap < 0 ? -1 : 1) * 200;
+    b.struck = 0.1;
+    sfx("land");
+    tell("Trop tôt • Attends les étoiles", 1);
+    return;
+  }
+  const edge = 86;
+  if (stunned && reach < edge && p.y < b.y + crests[lev] * 0.42) {
+    // Corps plein : on glisse vers l'extérieur, du côté où il reste de la place.
+    let side = gap < 0 ? -1 : 1;
+    if (b.x + side * edge < stageEnd + 50) side = 1;
+    if (b.x + side * edge > limit() - 50) side = -1;
+    p.x += side * min(edge - side * gap, 460 * dt);
+    if (p.v * side < 0) p.v = 0;
   }
 }
 function update(dt: number) {
@@ -1879,8 +1939,8 @@ function update(dt: number) {
   p.v += clamp(move * speed - p.v, -dt * acc, dt * acc);
   p.x = clamp(
     p.x + dt * (p.v - (!p.on && eventKind === "rafales" ? 26 : 0)),
-    boss.mode !== "idle" ? stageEnd : 42,
-    limit() - 38,
+    boss.mode !== "idle" ? stageEnd + 50 : 42,
+    limit() - (count() ? 38 : 50),
   );
   if (buffer > 0 && p.daze <= 0) leap();
   let last = p.y,
@@ -2246,7 +2306,7 @@ function title() {
   button("store", cx + 93, sy, 176, "Boutique", ink, 52);
   button("rush", cx, sy + 63, 247, "Rush  •  150 s", "#ff9e7d", 46);
   cash(70, 42);
-  txt("V5.7", 155, 42, 21, cream, brown, 4);
+  txt("V5.8", 155, 42, 21, cream, brown, 4);
   if (installed()) icon("sound", W - 42, 41);
   else if (onTouch() && !fullscreen()) {
     button("full", W - 99, 41, 174, "Plein écran", gold, 46);
