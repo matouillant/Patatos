@@ -2,13 +2,18 @@ import Phaser from "phaser";
 import { poser, Pose } from "./rig";
 // Finesse de la grille qui déforme les gardiens.
 const COLS = 22,
-  ROWS = 22;
+  ROWS = 22,
+  WAVES = 40,
+  // Le ciel s'arrête juste sous la ligne du sol.
+  SINK = 26;
 const skies = ["valley", "land0", "land1", "land2", "land3"];
 // Brume de profondeur : sépare le décor peint du premier plan jouable.
 const mists = [0xe9ffd9, 0xd5fbff, 0x3a2463, 0xe6f1ff, 0x5a1c3c];
 // Fond des sous-sols, sous la terre éclairée.
 const depths = [0x142738, 0x123446, 0x140d2e, 0x16294a, 0x1f0a16];
 const shades = [0x416573, 0x46707e, 0x3d3a78, 0x5a7ba8, 0x5a2f3a];
+// Le décor inoffensif reste pâle et en retrait : seuls les dangers ont des couleurs vives.
+const faded = [0xc3d6cf, 0xd2ccd8, 0x9d9ac4, 0xc2d3ea, 0xb08a92];
 // Objet propre au monde, en alternance avec les buissons : [largeur, hauteur, décalage].
 const landmarks = [
   null,
@@ -17,13 +22,39 @@ const landmarks = [
   [112, 134, 56],
   [128, 90, 33],
 ];
+// Image recyclée : sa profondeur suit toujours l'ordre du dessin, couche par couche.
+class Sprite extends Phaser.GameObjects.Image {
+  layer = 0;
+  key = "";
+  tag: number | string = "";
+  constructor(
+    scene: Phaser.Scene,
+    key: string,
+    frame: number | string,
+    private rank: number,
+  ) {
+    super(scene, 0, 0, key, frame);
+    scene.add.existing(this);
+  }
+  setDepth(layer: number) {
+    this.layer = layer;
+    return this;
+  }
+  settle() {
+    const d = this.layer + (this.rank ?? 0) * 1e-4;
+    if (this.depth !== d) this.depth = d;
+  }
+}
 export class Stage extends Phaser.Scene {
-  private pool: Phaser.GameObjects.Image[] = [];
+  private pool: Sprite[] = [];
   private used = 0;
   private factor = 1;
   low = false;
   private body?: Phaser.GameObjects.Rope;
   private bodyUsed = false;
+  private pools: Phaser.GameObjects.Rope[] = [];
+  private poolsUsed = 0;
+  private painted = "";
   constructor(
     private ready: (stage: Stage) => void,
     private tick: (delta: number) => void,
@@ -84,6 +115,8 @@ export class Stage extends Phaser.Scene {
     o.add("boule", 0, 160, 304, 160, 160);
     o.add("dard", 0, 320, 304, 160, 80);
     o.add("glacon", 0, 490, 0, 90, 170);
+    o.add("ronces", 0, 600, 0, 400, 180);
+    this.pour();
     const glow = this.textures.createCanvas("light", 128, 128);
     const c = glow.context,
       g = c.createRadialGradient(64, 64, 0, 64, 64, 64);
@@ -93,15 +126,6 @@ export class Stage extends Phaser.Scene {
     c.fillStyle = g;
     c.fillRect(0, 0, 128, 128);
     glow.refresh();
-    const mist = this.textures.createCanvas("mist", 8, 256);
-    const mc = mist.context,
-      mg = mc.createLinearGradient(0, 0, 0, 256);
-    mg.addColorStop(0, "#ffffff00");
-    mg.addColorStop(0.35, "#ffffff55");
-    mg.addColorStop(1, "#ffffffcc");
-    mc.fillStyle = mg;
-    mc.fillRect(0, 0, 8, 256);
-    mist.refresh();
     const rays = this.textures.createCanvas("rays", 256, 512);
     const rc = rays.context,
       rg = rc.createLinearGradient(0, 0, 0, 512);
@@ -149,10 +173,95 @@ export class Stage extends Phaser.Scene {
   update(_now: number, delta: number) {
     this.used = 0;
     this.bodyUsed = false;
+    this.poolsUsed = 0;
     this.tick(delta / 1000);
+    for (let i = 0; i < this.used; i++) this.pool[i].settle();
     for (let i = this.used; i < this.pool.length; i++)
       this.pool[i].setVisible(false);
     if (!this.bodyUsed) this.body?.setVisible(false);
+    for (let i = this.poolsUsed; i < this.pools.length; i++)
+      this.pools[i].setVisible(false);
+  }
+  // Colonnes d'eau et de lave : écume, liseré, puis dégradé vers le fond.
+  private pour() {
+    for (const [key, foam, edge, top, deep] of [
+      ["eau", "#d6fff5", "#63e6d7", "#28b9c9", "#103456"],
+      ["lave", "#ffef7e", "#ffae22", "#ff6727", "#711637"],
+    ]) {
+      const tex = this.textures.createCanvas(key, 6, 250),
+        c = tex.context,
+        g = c.createLinearGradient(0, 16, 0, 250);
+      g.addColorStop(0, top);
+      g.addColorStop(1, deep);
+      for (const [color, y] of [
+        [foam, 2],
+        [edge, 9],
+        [g, 16],
+      ] as [string | CanvasGradient, number][]) {
+        c.fillStyle = color;
+        c.fillRect(0, y, 6, 250 - y);
+      }
+      tex.refresh();
+    }
+  }
+  water(
+    x: number,
+    width: number,
+    y: number,
+    H: number,
+    t: number,
+    lava: boolean,
+  ) {
+    const s = this.factor,
+      deep = 142;
+    this.image(
+      "__WHITE",
+      0,
+      x + width / 2,
+      (y + deep + H) / 2 + 10,
+      width,
+      Math.max(1, H - y - deep + 24),
+      lava ? 0x711637 : 0x103456,
+    ).setDepth(2.4);
+    if (this.renderer.type !== Phaser.WEBGL) {
+      this.image(
+        "__WHITE",
+        0,
+        x + width / 2,
+        y + deep / 2,
+        width,
+        deep,
+        lava ? 0xd84a28 : 0x1f8497,
+      ).setDepth(2.4);
+      return;
+    }
+    let rope = this.pools[this.poolsUsed];
+    if (!rope) {
+      rope = this.pools[this.poolsUsed] = this.add
+        .rope(0, 0, "eau", undefined, [
+          { x: 0, y: 0 },
+          { x: 1, y: 0 },
+        ])
+        .setDepth(2.5);
+      rope.resizeArrays(WAVES + 1);
+      rope.colors.fill(0xffffff);
+      rope.alphas.fill(1);
+    }
+    this.poolsUsed++;
+    rope.setVisible(true).setTexture(lava ? "lave" : "eau");
+    for (let i = 0; i <= WAVES; i++) {
+      const q = (i / WAVES) * width,
+        top =
+          y + Math.sin(q * 0.06 + t * 3) * 3 + Math.sin(q * 0.107 - t * 4) * 2,
+        n = i * 4;
+      rope.vertices[n] = rope.vertices[n + 2] = (x + q) * s;
+      rope.vertices[n + 1] = (top - 1) * s;
+      rope.vertices[n + 3] = (y + deep) * s;
+      rope.uv[n] = rope.uv[n + 2] = 0.5;
+      rope.uv[n + 1] = 0;
+      rope.uv[n + 3] = 0.985;
+    }
+    rope.dirty = false;
   }
   image(
     key: string,
@@ -168,11 +277,16 @@ export class Stage extends Phaser.Scene {
   ) {
     const i = this.used++,
       s = this.factor;
-    const a = this.pool[i] ?? (this.pool[i] = this.add.image(0, 0, key, frame));
-    if (a.depth) a.setDepth(0);
+    const a = this.pool[i] ?? (this.pool[i] = new Sprite(this, key, frame, i));
+    a.layer = 0;
+    // Le décor peint change de taille avec l'écran : lui seul est toujours relu.
+    if (a.key !== key || a.tag !== frame || key === "backdrop") {
+      a.setTexture(key, frame);
+      a.key = key;
+      a.tag = frame;
+    }
     return a
       .setVisible(true)
-      .setTexture(key, frame)
       .setPosition(x * s, y * s)
       .setDisplaySize(w * s, h * s)
       .setFlip(flip, false)
@@ -257,6 +371,51 @@ export class Stage extends Phaser.Scene {
       Phaser.BlendModes.ADD,
     );
   }
+  // Ciel, brume et grande lumière réunis en une seule image, coupée sous le sol :
+  // autant de couches transparentes en moins à calculer à chaque image.
+  private backdrop(
+    k: number,
+    key: string,
+    w: number,
+    h: number,
+    top: number,
+    G: number,
+  ) {
+    const id = [k, key, Math.round(w), Math.round(top), Math.round(G)].join();
+    if (id === this.painted) return true;
+    this.painted = id;
+    const source = this.textures.get(key).getSourceImage() as HTMLImageElement,
+      width = Math.min(source.width, Math.ceil(w * this.factor)),
+      s = width / w,
+      height = Math.ceil((G + SINK - top) * s);
+    const tex = this.textures.exists("backdrop")
+      ? (this.textures.get("backdrop") as Phaser.Textures.CanvasTexture)
+      : this.textures.createCanvas("backdrop", width, height);
+    tex.setSize(width, height);
+    const c = tex.context,
+      tone = (n: number) => "#" + n.toString(16).padStart(6, "0");
+    c.drawImage(source, 0, 0, width, h * s);
+    const mist = c.createLinearGradient(0, -top * s, 0, (G - top) * s);
+    mist.addColorStop(0, tone(mists[k]) + "00");
+    mist.addColorStop(0.35, tone(mists[k]) + "31");
+    mist.addColorStop(1, tone(mists[k]) + "76");
+    c.fillStyle = mist;
+    c.fillRect(0, 0, width, height);
+    const x = width * 0.46,
+      y = (G * 0.24 - top) * s,
+      r = G * 0.58 * s,
+      sun = c.createRadialGradient(x, y, 0, x, y, r),
+      glow = tone(k > 1 ? 0x9caaff : 0xffe6ac);
+    sun.addColorStop(0, glow + "3b");
+    sun.addColorStop(0.38, glow + "1b");
+    sun.addColorStop(1, glow + "00");
+    c.globalCompositeOperation = "lighter";
+    c.fillStyle = sun;
+    c.fillRect(0, 0, width, height);
+    c.globalCompositeOperation = "source-over";
+    tex.refresh();
+    return true;
+  }
   landscape(
     k: number,
     W: number,
@@ -277,22 +436,22 @@ export class Stage extends Phaser.Scene {
       w = h * 2,
       key = this.textures.exists(skies[k]) ? skies[k] : "valley";
     const shift = cam * 0.08 + (w - W) * 0.5;
+    const middle = Math.max(G * 0.5, home ? 0 : Math.min(H - h / 2, h / 2)),
+      baked = mode === "play" && this.backdrop(k, key, w, h, middle - h / 2, G);
     for (let j = Math.floor(shift / w); j <= (W + shift) / w; j++)
       this.image(
-        key,
+        baked ? "backdrop" : key,
         0,
         w * (j + 0.5) - shift,
-        Math.max(G * 0.5, home ? 0 : Math.min(H - h / 2, h / 2)),
+        baked ? (middle - h / 2 + G + SINK) / 2 : middle,
         w + 1,
-        h,
+        baked ? G + SINK - middle + h / 2 : h,
         0xffffff,
         1,
         0,
         !!(j % 2),
       );
-    if (mode === "play")
-      this.image("mist", 0, W / 2, G / 2, W, G + 24, mists[k], 0.58);
-    if (!this.low)
+    if (!baked && !this.low)
       this.light(
         W * 0.46 + Math.sin(t * 0.3) * 90,
         G * 0.24,
@@ -376,8 +535,8 @@ export class Stage extends Phaser.Scene {
         G - (thing && j % 2 ? thing[2] : 30),
         thing && j % 2 ? thing[0] : 122,
         thing && j % 2 ? thing[1] : 90,
-        0xffffff,
-        1,
+        faded[k],
+        0.8,
         // Pierres et sapins ne plient pas comme l'herbe.
         (0.06 * Math.sin(t + j) + bend * 0.38) *
           (thing && j % 2 && k > 1 ? 0.08 : 1),

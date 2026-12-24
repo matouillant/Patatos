@@ -125,4 +125,29 @@ export const decors = [
    float n=fbm(p*2.7);vec3 c=mix(vec3(.72,.86,1.02),vec3(1.02,1.05,1.12),smoothstep(.3,.62,n));U(length(p)-1.+.13*n,c,.4);
    for(int i=0;i<5;i++){float f=float(i)*1.9;vec3 u=normalize(vec3(cos(f),sin(f*1.3)*.8,.6+.3*sin(f)))*.93;U(ell(p-u,vec3(.13,.1,.12)),vec3(.35,.3,.36),.3);}`,
   },
+  // Ronces : même dessin dans tous les mondes, les pointes rouges signalent le danger.
+  {
+    name: "ronces",
+    w: 400,
+    h: 180,
+    view: {
+      width: 4.4,
+      cx: 0.5,
+      ground: 0.06,
+      pitch: 0.1,
+      step: 0.6,
+      soft: 0.3,
+      shadow: 0.55,
+    },
+    lib: "",
+    map: `
+   vec3 st=mix(vec3(.12,.04,.15),vec3(.4,.15,.36),noise(p*6.));
+   #define ARC(X,Z,R) S(ring(p-vec3(X,0.,Z),R,.15),st,.05);
+   ARC(-1.15,0.,.62) ARC(0.,-.1,.78) ARC(1.15,0.,.62) ARC(-.58,.32,.4) ARC(.6,.32,.4)
+   #define PIC(X,Z,R,A,H) {vec3 n=vec3(sin(A),cos(A),.0),b=vec3(X,0.,Z)+n*R,e=b+n*(H)+vec3(0.,0.,.1);float k=clamp(dot(p-b,e-b)/dot(e-b,e-b),0.,1.); float d=tap(p,b,e,.2,.012);vec3 c=mix(st,mix(vec3(1.,.12,.1),vec3(1.,.75,.35),smoothstep(.72,1.,k)),smoothstep(.12,.42,k));if(d<D){D=d;C=c;G=1.2;E=.4*smoothstep(.3,1.,k);}}
+   PIC(0.,-.1,.78,.02,.95) PIC(0.,-.1,.78,-.62,.8) PIC(0.,-.1,.78,.66,.8)
+   PIC(-1.15,0.,.62,-.95,.62) PIC(-1.15,0.,.62,-.2,.85) PIC(1.15,0.,.62,.95,.62) PIC(1.15,0.,.62,.22,.85)
+   PIC(-.58,.32,.4,.1,.7) PIC(.6,.32,.4,-.08,.7)
+   U(ell(p-vec3(0,-.05,0),vec3(1.95,.2+.05*noise(p*5.),.5)),st*.8,.2);`,
+  },
 ];

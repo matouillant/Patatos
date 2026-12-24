@@ -111,6 +111,12 @@ for(let l=0;l<5;l++)for(const rage of[false,true]){order(l);start();loaded=need.
  let ended=false;for(let i=0;i<900&&!ended;i++){tick(1);ended=boss.mode==='stun'}
  assert(ended);assert(p.hp<99,'attaque inoffensive '+l);assert.equal(state,'play')}
 console.log('Règles par monde, ennemis et attaques spéciales validés')
+// Caméra fixe : chaque pont se rejoint d'un saut et Patatos reste visible une fois dessus
+for(let l=0;l<5;l++){order(l);start();const tops=plats.map(a=>a.y+(a.amp&&a.type==='lift'?a.amp:0));assert(max(...tops)<=200,'pont trop haut '+l)
+ const seen=new Set(plats.filter(a=>a.y<=145));for(let grew=true;grew;){grew=false;for(const a of plats)if(!seen.has(a)&&[...seen].some(b=>a.y-b.y<145&&b.x<a.x+a.w+170&&b.x+b.w>a.x-170)){seen.add(a);grew=true}}
+ assert.equal(seen.size,plats.length,'pont inaccessible '+l)
+ for(const [a,b] of spikes)assert(b-a<=100)}
+console.log('Ponts accessibles et visibles sans bouger la caméra')
 // Saut dosé : bref = petit saut, normal = saut entier, jamais raccourci en Facile
 {const height=(ms)=>{order(0);start();foes=[];plats=[];holes=[];spikes=[];items=[];proposed=true;nextEvent=1e9;resetAt(900);tick(2)
  action('jump');const n=floor(ms/10);if(n)tick(n);release(ms);let top=0;for(let i=0;i<115;i++){tick(1);top=max(top,p.y)}assert(p.on);return top}
