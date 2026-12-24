@@ -1,6 +1,6 @@
-# Patatos • Mission Champignons V5.7
+# Patatos • Mission Champignons V5.8
 
-[Ouvrir le jeu](https://matouillant.github.io/Patatos/?v=5.7)
+[Ouvrir le jeu](https://matouillant.github.io/Patatos/?v=5.8)
  
 [Découvrir les commandes, les bonus et les boss](V5.md)
 
